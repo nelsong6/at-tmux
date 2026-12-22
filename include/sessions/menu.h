@@ -18,11 +18,9 @@
 struct sessions_core;
 struct sessions_visible_ranges;
 
-// The menu's flags (MENU_*): no mouse, so the cursor starts on a line; Tab moves down and leaves
-// at the bottom and Backspace leaves (a completion menu); it stays open while the mouse button is
-// up (display-menu -O).
+// The menu's flags (MENU_*): no mouse, so the cursor starts on a line; it stays open while the mouse
+// button is up (display-menu -O).
 #define SESSIONS_MENU_NOMOUSE 0x1u
-#define SESSIONS_MENU_TAB 0x2u
 #define SESSIONS_MENU_STAYOPEN 0x4u
 
 // One entry of a built-in menu, as its builder gives it: the label (empty for a separator), its key
@@ -36,22 +34,14 @@ struct sessions_menu_entry {
     struct sessions_action action;
 };
 
-// Where a menu opens (display-menu's -x and -y): at the mouse, the pane (its left, or its right
-// with -x R), the tab's place on the status bar, the status line, the centre, or a cell.
+// Where a menu opens: at the mouse, the tab's place on the status bar, or the centre.
 enum sessions_menu_place_kind : uint8_t {
     SESSIONS_MENU_PLACE_MOUSE,
-    SESSIONS_MENU_PLACE_PANE,
-    SESSIONS_MENU_PLACE_PANE_RIGHT,
     SESSIONS_MENU_PLACE_STATUS_TAB,
-    SESSIONS_MENU_PLACE_STATUS_LINE,
     SESSIONS_MENU_PLACE_CENTRE,
-    SESSIONS_MENU_PLACE_AT,
 };
 struct sessions_menu_place {
     enum sessions_menu_place_kind kind;
-    // SESSIONS_MENU_PLACE_AT's cell.
-    uint32_t x;
-    uint32_t y;
 };
 
 // One line of a menu (struct menu_item): a label (none for a separator line; one starting - is
@@ -173,18 +163,16 @@ bool sessions_menu_display(struct sessions_core *core, uint32_t client, struct s
                            sessions_menu_choice_drop *cb_drop);
 
 // A menu's place from typed positions (cmd_display_menu_get_pos, with what were the #{popup_*}
-// formats worked out directly): w by h on the client, its target pane and tab index (nullptr for
-// none), the event's mouse (nullptr for none). False if it is bigger than the client.
-bool sessions_menu_position(const struct sessions_core *core, uint32_t client, const uint32_t *pane,
-                            const uint32_t *tab_index, const struct sessions_mouse *mouse,
-                            struct sessions_menu_place x, struct sessions_menu_place y, uint32_t w, uint32_t h,
-                            uint32_t *px, uint32_t *py);
+// formats worked out directly): w by h on the client, its target tab index (nullptr for none), the
+// event's mouse (nullptr for none). False if it is bigger than the client.
+bool sessions_menu_position(const struct sessions_core *core, uint32_t client, const uint32_t *tab_index,
+                            const struct sessions_mouse *mouse, struct sessions_menu_place x,
+                            struct sessions_menu_place y, uint32_t w, uint32_t h, uint32_t *px, uint32_t *py);
 
-// Opens a built-in menu, its entries (their actions taken), titled title, by a call: on the client of
-// press, over the pane it is for (or at its mouse), and a pick calls its entry's function then and
-// there, for where it was opened (kb ix-is-functions-commands-only-in-the-shell). False, with
-// nothing shown, if the client has a menu or popup up already, the menu has no lines, or it doesn't
-// fit.
+// Opens a built-in menu, its entries (their actions taken), titled title, by a call: on the client
+// of press, and a pick calls its entry's function then and there, for where it was opened
+// (kb ix-is-functions-commands-only-in-the-shell). False, with nothing shown, if the client has a menu or
+// popup up already, the menu has no lines, or it doesn't fit.
 struct sessions_key_press;
 bool sessions_menu_open(struct sessions_core *core, const struct sessions_key_press *press, str title,
                         struct sessions_menu_place x, struct sessions_menu_place y, struct sessions_menu_entry *entries,

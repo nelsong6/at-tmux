@@ -60,25 +60,6 @@ static bool copy_cmd_arg(const struct copy_cmd_state *cs, size_t n, str *out) {
 
 // --- Selecting and copying -----------------------------------------------------------------------
 
-static enum sessions_copy_outcome copy_cmd_append_selection(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                            const struct copy_cmd_state *cs) {
-    if (cs->session != nullptr) {
-        sessions_copy_append_selection(c, core);
-    }
-    sessions_copy_clear_selection(c);
-    return SESSIONS_COPY_REDRAW;
-}
-
-static enum sessions_copy_outcome copy_cmd_append_selection_and_cancel(struct sessions_copy_mode *c,
-                                                                       struct sessions_core *core,
-                                                                       const struct copy_cmd_state *cs) {
-    if (cs->session != nullptr) {
-        sessions_copy_append_selection(c, core);
-    }
-    sessions_copy_clear_selection(c);
-    return SESSIONS_COPY_CANCEL;
-}
-
 static enum sessions_copy_outcome copy_cmd_back_to_indentation(struct sessions_copy_mode *c,
                                                                struct sessions_core *core,
                                                                const struct copy_cmd_state *cs) {
@@ -110,26 +91,6 @@ static enum sessions_copy_outcome copy_cmd_begin_selection(struct sessions_copy_
     return SESSIONS_COPY_REDRAW;
 }
 
-static enum sessions_copy_outcome copy_cmd_stop_selection(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                          const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    c->cursordrag = SESSIONS_COPY_DRAG_NONE;
-    c->lineflag = SESSIONS_COPY_LINE_NONE;
-    c->selflag = SESSIONS_COPY_SEL_CHAR;
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_bottom_line(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                       const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    c->cx = 0;
-    c->cy = sessions_copy_sy(c) - 1;
-    sessions_copy_update_selection(c, true, false);
-    return SESSIONS_COPY_REDRAW;
-}
-
 static enum sessions_copy_outcome copy_cmd_cancel(struct sessions_copy_mode *c, struct sessions_core *core,
                                                   const struct copy_cmd_state *cs) {
     (void)c;
@@ -146,28 +107,23 @@ static enum sessions_copy_outcome copy_cmd_clear_selection(struct sessions_copy_
     return SESSIONS_COPY_REDRAW;
 }
 
-// The buffer prefix for the copy commands: copy-pipe's arguments are (command, prefix), the
-// others' (prefix). The command is never run (copy-pipe copies only).
-static bool copy_cmd_prefix(const struct copy_cmd_state *cs, bool pipe, str *out) {
-    size_t count = cs->args->nargs;
-    if (pipe) {
-        return count == 2 && copy_cmd_arg(cs, 1, out);
+// window_copy_do_copy_end_of_line: from the cursor to the end of the line (and the next count-1
+// lines), copied, and copy mode left; with no session nothing is copied, and the cursor and view stay
+// where they were.
+static enum sessions_copy_outcome copy_cmd_copy_pipe_end_of_line_and_cancel(struct sessions_copy_mode *c,
+                                                                            struct sessions_core *core,
+                                                                            const struct copy_cmd_state *cs) {
+    uint32_t ocx = c->cx;
+    uint32_t ocy = c->cy;
+    uint32_t ooy = c->oy;
+    sessions_copy_start_selection(c);
+    for (uint32_t n = c->prefix; n > 1; n--) {
+        sessions_copy_cursor_down(c, false);
     }
-    return count == 1 && copy_cmd_arg(cs, 0, out);
-}
-
-// Copies what is selected, the cursor and view back where they were unless cancelling (the end of
-// window_copy_do_copy_end_of_line and window_copy_do_copy_line).
-static enum sessions_copy_outcome copy_cmd_copy_and_restore(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                            const struct copy_cmd_state *cs, bool pipe, bool cancel,
-                                                            uint32_t ocx, uint32_t ocy, uint32_t ooy) {
-    str prefix;
-    bool has_prefix = copy_cmd_prefix(cs, pipe, &prefix);
+    sessions_copy_cursor_end_of_line(c);
     if (cs->session != nullptr) {
-        sessions_copy_copy_selection(c, core, has_prefix ? &prefix : nullptr);
-        if (cancel) {
-            return SESSIONS_COPY_CANCEL;
-        }
+        sessions_copy_copy_selection(c, core);
+        return SESSIONS_COPY_CANCEL;
     }
     sessions_copy_clear_selection(c);
     c->cx = ocx;
@@ -176,155 +132,12 @@ static enum sessions_copy_outcome copy_cmd_copy_and_restore(struct sessions_copy
     return SESSIONS_COPY_REDRAW;
 }
 
-// window_copy_do_copy_end_of_line: from the cursor to the end of the line (and the next count-1
-// lines), copied.
-static enum sessions_copy_outcome copy_cmd_do_copy_end_of_line(struct sessions_copy_mode *c,
-                                                               struct sessions_core *core,
-                                                               const struct copy_cmd_state *cs, bool pipe,
-                                                               bool cancel) {
-    uint32_t ocx = c->cx;
-    uint32_t ocy = c->cy;
-    uint32_t ooy = c->oy;
-    sessions_copy_start_selection(c);
-    for (uint32_t n = c->prefix; n > 1; n--) {
-        sessions_copy_cursor_down(c, false);
-    }
-    sessions_copy_cursor_end_of_line(c);
-    return copy_cmd_copy_and_restore(c, core, cs, pipe, cancel, ocx, ocy, ooy);
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_end_of_line(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                            const struct copy_cmd_state *cs) {
-    return copy_cmd_do_copy_end_of_line(c, core, cs, false, false);
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_end_of_line_and_cancel(struct sessions_copy_mode *c,
-                                                                       struct sessions_core *core,
-                                                                       const struct copy_cmd_state *cs) {
-    return copy_cmd_do_copy_end_of_line(c, core, cs, false, true);
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_pipe_end_of_line(struct sessions_copy_mode *c,
-                                                                 struct sessions_core *core,
-                                                                 const struct copy_cmd_state *cs) {
-    return copy_cmd_do_copy_end_of_line(c, core, cs, true, false);
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_pipe_end_of_line_and_cancel(struct sessions_copy_mode *c,
-                                                                            struct sessions_core *core,
-                                                                            const struct copy_cmd_state *cs) {
-    return copy_cmd_do_copy_end_of_line(c, core, cs, true, true);
-}
-
-// window_copy_do_copy_line: the whole cursor line (and the next count-1), copied.
-static enum sessions_copy_outcome copy_cmd_do_copy_line(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                        const struct copy_cmd_state *cs, bool pipe, bool cancel) {
-    uint32_t ocx = c->cx;
-    uint32_t ocy = c->cy;
-    uint32_t ooy = c->oy;
-    c->selflag = SESSIONS_COPY_SEL_CHAR;
-    sessions_copy_cursor_start_of_line(c);
-    sessions_copy_start_selection(c);
-    for (uint32_t n = c->prefix; n > 1; n--) {
-        sessions_copy_cursor_down(c, false);
-    }
-    sessions_copy_cursor_end_of_line(c);
-    return copy_cmd_copy_and_restore(c, core, cs, pipe, cancel, ocx, ocy, ooy);
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_line(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                     const struct copy_cmd_state *cs) {
-    return copy_cmd_do_copy_line(c, core, cs, false, false);
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_line_and_cancel(struct sessions_copy_mode *c,
-                                                                struct sessions_core *core,
-                                                                const struct copy_cmd_state *cs) {
-    return copy_cmd_do_copy_line(c, core, cs, false, true);
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_pipe_line(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                          const struct copy_cmd_state *cs) {
-    return copy_cmd_do_copy_line(c, core, cs, true, false);
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_pipe_line_and_cancel(struct sessions_copy_mode *c,
-                                                                     struct sessions_core *core,
-                                                                     const struct copy_cmd_state *cs) {
-    return copy_cmd_do_copy_line(c, core, cs, true, true);
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_selection_no_clear(struct sessions_copy_mode *c,
-                                                                   struct sessions_core *core,
-                                                                   const struct copy_cmd_state *cs) {
-    str prefix;
-    bool has_prefix = copy_cmd_arg(cs, 0, &prefix);
-    if (cs->session != nullptr) {
-        sessions_copy_copy_selection(c, core, has_prefix ? &prefix : nullptr);
-    }
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_selection(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                          const struct copy_cmd_state *cs) {
-    copy_cmd_copy_selection_no_clear(c, core, cs);
-    sessions_copy_clear_selection(c);
-    return SESSIONS_COPY_REDRAW;
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_selection_and_cancel(struct sessions_copy_mode *c,
-                                                                     struct sessions_core *core,
-                                                                     const struct copy_cmd_state *cs) {
-    copy_cmd_copy_selection_no_clear(c, core, cs);
-    sessions_copy_clear_selection(c);
-    return SESSIONS_COPY_CANCEL;
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_pipe_no_clear(struct sessions_copy_mode *c,
-                                                              struct sessions_core *core,
-                                                              const struct copy_cmd_state *cs) {
-    str prefix;
-    bool has_prefix = copy_cmd_arg(cs, 1, &prefix);
-    // tmux's copy-pipe got the selection even with no session, and copied it.
-    sessions_copy_copy_selection(c, core, has_prefix ? &prefix : nullptr);
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_copy_pipe(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                     const struct copy_cmd_state *cs) {
-    copy_cmd_copy_pipe_no_clear(c, core, cs);
-    sessions_copy_clear_selection(c);
-    return SESSIONS_COPY_REDRAW;
-}
-
+// tmux's copy-pipe got the selection even with no session, and copied it.
 static enum sessions_copy_outcome copy_cmd_copy_pipe_and_cancel(struct sessions_copy_mode *c,
                                                                 struct sessions_core *core,
                                                                 const struct copy_cmd_state *cs) {
-    copy_cmd_copy_pipe_no_clear(c, core, cs);
-    sessions_copy_clear_selection(c);
-    return SESSIONS_COPY_CANCEL;
-}
-
-// pipe: tmux gave the selection to a shell command and kept nothing; the world runs no shell, so it
-// does nothing but what follows it.
-static enum sessions_copy_outcome copy_cmd_pipe_no_clear(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                         const struct copy_cmd_state *cs) {
-    (void)c;
-    (void)core;
     (void)cs;
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_pipe(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                const struct copy_cmd_state *cs) {
-    copy_cmd_pipe_no_clear(c, core, cs);
-    sessions_copy_clear_selection(c);
-    return SESSIONS_COPY_REDRAW;
-}
-
-static enum sessions_copy_outcome copy_cmd_pipe_and_cancel(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                           const struct copy_cmd_state *cs) {
-    copy_cmd_pipe_no_clear(c, core, cs);
+    sessions_copy_copy_selection(c, core);
     sessions_copy_clear_selection(c);
     return SESSIONS_COPY_CANCEL;
 }
@@ -337,21 +150,6 @@ static enum sessions_copy_outcome copy_cmd_cursor_down(struct sessions_copy_mode
     (void)cs;
     for (uint32_t i = 0; i < c->prefix; i++) {
         sessions_copy_cursor_down(c, false);
-    }
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_cursor_down_and_cancel(struct sessions_copy_mode *c,
-                                                                  struct sessions_core *core,
-                                                                  const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    uint32_t cy = c->cy;
-    for (uint32_t i = 0; i < c->prefix; i++) {
-        sessions_copy_cursor_down(c, false);
-    }
-    if (cy == c->cy && c->oy == 0) {
-        return SESSIONS_COPY_CANCEL;
     }
     return SESSIONS_COPY_NOTHING;
 }
@@ -384,44 +182,6 @@ static enum sessions_copy_outcome copy_cmd_cursor_up(struct sessions_copy_mode *
         sessions_copy_cursor_up(c, false);
     }
     return SESSIONS_COPY_NOTHING;
-}
-
-// Scrolls the cursor's line to row to of the view (window_copy_cmd_scroll_to).
-static enum sessions_copy_outcome copy_cmd_scroll_to_row(struct sessions_copy_mode *c, uint32_t to) {
-    int64_t scroll_up = (int64_t)c->cy - (int64_t)to;
-    uint32_t delta = (uint32_t)(scroll_up < 0 ? -scroll_up : scroll_up);
-    // oy is how far down it can scroll, c->oy how far up.
-    uint32_t oy = sessions_copy_hsize(c) - c->oy;
-    if (scroll_up > 0 && c->oy >= delta) {
-        sessions_copy_scroll_up(c, delta);
-        c->cy -= delta;
-    } else if (scroll_up < 0 && oy >= delta) {
-        sessions_copy_scroll_down(c, delta);
-        c->cy += delta;
-    }
-    sessions_copy_update_selection(c, false, false);
-    return SESSIONS_COPY_REDRAW;
-}
-
-static enum sessions_copy_outcome copy_cmd_scroll_bottom(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                         const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    return copy_cmd_scroll_to_row(c, sessions_copy_sy(c) - 1);
-}
-
-static enum sessions_copy_outcome copy_cmd_scroll_middle(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                         const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    return copy_cmd_scroll_to_row(c, (sessions_copy_sy(c) - 1) / 2);
-}
-
-static enum sessions_copy_outcome copy_cmd_scroll_top(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                      const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    return copy_cmd_scroll_to_row(c, 0);
 }
 
 static enum sessions_copy_outcome copy_cmd_scroll_to_mouse(struct sessions_copy_mode *c, struct sessions_core *core,
@@ -485,14 +245,6 @@ static enum sessions_copy_outcome copy_cmd_halfpage_down(struct sessions_copy_mo
     return copy_cmd_page_down_by(c, true, c->scroll_exit);
 }
 
-static enum sessions_copy_outcome copy_cmd_halfpage_down_and_cancel(struct sessions_copy_mode *c,
-                                                                    struct sessions_core *core,
-                                                                    const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    return copy_cmd_page_down_by(c, true, true);
-}
-
 static enum sessions_copy_outcome copy_cmd_halfpage_up(struct sessions_copy_mode *c, struct sessions_core *core,
                                                        const struct copy_cmd_state *cs) {
     (void)core;
@@ -508,14 +260,6 @@ static enum sessions_copy_outcome copy_cmd_page_down(struct sessions_copy_mode *
     (void)core;
     (void)cs;
     return copy_cmd_page_down_by(c, false, c->scroll_exit);
-}
-
-static enum sessions_copy_outcome copy_cmd_page_down_and_cancel(struct sessions_copy_mode *c,
-                                                                struct sessions_core *core,
-                                                                const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    return copy_cmd_page_down_by(c, false, true);
 }
 
 static enum sessions_copy_outcome copy_cmd_page_up(struct sessions_copy_mode *c, struct sessions_core *core,
@@ -682,22 +426,6 @@ static enum sessions_copy_outcome copy_cmd_jump_to_mark(struct sessions_copy_mod
     (void)core;
     (void)cs;
     sessions_copy_jump_to_mark(c);
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_next_prompt(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                       const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    sessions_copy_cursor_prompt(c, true);
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_previous_prompt(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                           const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    sessions_copy_cursor_prompt(c, false);
     return SESSIONS_COPY_NOTHING;
 }
 
@@ -960,50 +688,11 @@ static enum sessions_copy_outcome copy_cmd_previous_paragraph(struct sessions_co
     return SESSIONS_COPY_NOTHING;
 }
 
-static enum sessions_copy_outcome copy_cmd_next_space(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                      const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    for (uint32_t i = 0; i < c->prefix; i++) {
-        sessions_copy_cursor_next_word(c, STR(""));
-    }
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_next_space_end(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                          const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    for (uint32_t i = 0; i < c->prefix; i++) {
-        sessions_copy_cursor_next_word_end(c, STR(""), false);
-    }
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_next_word(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                     const struct copy_cmd_state *cs) {
-    str separators = sessions_copy_word_separators(core, cs->session);
-    for (uint32_t i = 0; i < c->prefix; i++) {
-        sessions_copy_cursor_next_word(c, separators);
-    }
-    return SESSIONS_COPY_NOTHING;
-}
-
 static enum sessions_copy_outcome copy_cmd_next_word_end(struct sessions_copy_mode *c, struct sessions_core *core,
                                                          const struct copy_cmd_state *cs) {
     str separators = sessions_copy_word_separators(core, cs->session);
     for (uint32_t i = 0; i < c->prefix; i++) {
         sessions_copy_cursor_next_word_end(c, separators, false);
-    }
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_previous_space(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                          const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    for (uint32_t i = 0; i < c->prefix; i++) {
-        sessions_copy_cursor_previous_word(c, STR(""), true);
     }
     return SESSIONS_COPY_NOTHING;
 }
@@ -1014,71 +703,6 @@ static enum sessions_copy_outcome copy_cmd_previous_word(struct sessions_copy_mo
     for (uint32_t i = 0; i < c->prefix; i++) {
         sessions_copy_cursor_previous_word(c, separators, true);
     }
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_other_end(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                     const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    c->selflag = SESSIONS_COPY_SEL_CHAR;
-    if (c->prefix % 2 != 0) {
-        sessions_copy_other_end(c);
-    }
-    return SESSIONS_COPY_NOTHING;
-}
-
-static bool copy_cmd_ascii_case_eq(str a, str b) {
-    if (a.len != b.len) {
-        return false;
-    }
-    for (size_t i = 0; i < a.len; i++) {
-        char x = a.ptr[i];
-        char y = b.ptr[i];
-        if (x >= 'A' && x <= 'Z') {
-            x = (char)(x + ('a' - 'A'));
-        }
-        if (y >= 'A' && y <= 'Z') {
-            y = (char)(y + ('a' - 'A'));
-        }
-        if (x != y) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static enum sessions_copy_outcome copy_cmd_selection_mode(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                          const struct copy_cmd_state *cs) {
-    str s;
-    // No argument is char too.
-    if (!copy_cmd_arg(cs, 0, &s) || copy_cmd_ascii_case_eq(s, STR("char")) || copy_cmd_ascii_case_eq(s, STR("c"))) {
-        c->selflag = SESSIONS_COPY_SEL_CHAR;
-    } else if (copy_cmd_ascii_case_eq(s, STR("word")) || copy_cmd_ascii_case_eq(s, STR("w"))) {
-        buf_clear(&c->separators);
-        buf_put(&c->separators, sessions_copy_word_separators(core, cs->session));
-        c->selflag = SESSIONS_COPY_SEL_WORD;
-    } else if (copy_cmd_ascii_case_eq(s, STR("line")) || copy_cmd_ascii_case_eq(s, STR("l"))) {
-        c->selflag = SESSIONS_COPY_SEL_LINE;
-    }
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_rectangle_on(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                        const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    c->lineflag = SESSIONS_COPY_LINE_NONE;
-    sessions_copy_rectangle_set(c, true);
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_rectangle_off(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                         const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    c->lineflag = SESSIONS_COPY_LINE_NONE;
-    sessions_copy_rectangle_set(c, false);
     return SESSIONS_COPY_NOTHING;
 }
 
@@ -1099,20 +723,6 @@ static enum sessions_copy_outcome copy_cmd_scroll_down(struct sessions_copy_mode
         sessions_copy_cursor_down(c, true);
     }
     if (c->scroll_exit && c->oy == 0) {
-        return SESSIONS_COPY_CANCEL;
-    }
-    return SESSIONS_COPY_NOTHING;
-}
-
-static enum sessions_copy_outcome copy_cmd_scroll_down_and_cancel(struct sessions_copy_mode *c,
-                                                                  struct sessions_core *core,
-                                                                  const struct copy_cmd_state *cs) {
-    (void)core;
-    (void)cs;
-    for (uint32_t i = 0; i < c->prefix; i++) {
-        sessions_copy_cursor_down(c, true);
-    }
-    if (c->oy == 0) {
         return SESSIONS_COPY_CANCEL;
     }
     return SESSIONS_COPY_NOTHING;
@@ -1307,26 +917,6 @@ static enum sessions_copy_outcome copy_cmd_search_backward(struct sessions_copy_
     return copy_cmd_plain_search(c, cs, false, true);
 }
 
-static enum sessions_copy_outcome copy_cmd_search_backward_text(struct sessions_copy_mode *c,
-                                                                struct sessions_core *core,
-                                                                const struct copy_cmd_state *cs) {
-    (void)core;
-    return copy_cmd_plain_search(c, cs, false, false);
-}
-
-static enum sessions_copy_outcome copy_cmd_search_forward(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                          const struct copy_cmd_state *cs) {
-    (void)core;
-    return copy_cmd_plain_search(c, cs, true, true);
-}
-
-static enum sessions_copy_outcome copy_cmd_search_forward_text(struct sessions_copy_mode *c,
-                                                               struct sessions_core *core,
-                                                               const struct copy_cmd_state *cs) {
-    (void)core;
-    return copy_cmd_plain_search(c, cs, true, false);
-}
-
 // The length of the UTF-8 character s starts with, by its first byte; 1 for a byte that starts
 // none.
 static size_t copy_cmd_first_char_len(str s) {
@@ -1432,29 +1022,13 @@ static enum sessions_copy_outcome copy_cmd_refresh_from_pane(struct sessions_cop
 #define COPY_CMD(id, min, max, clear, search, f)                                                                       \
     const struct sessions_copy_command sessions_copy_cmd_##id = {(min), (max), COPY_CLEAR_##clear, (search), (f)}
 
-COPY_CMD(append_selection, 0, 0, ALWAYS, false, copy_cmd_append_selection);
-COPY_CMD(append_selection_and_cancel, 0, 0, ALWAYS, false, copy_cmd_append_selection_and_cancel);
 COPY_CMD(back_to_indentation, 0, 0, ALWAYS, false, copy_cmd_back_to_indentation);
 COPY_CMD(begin_selection, 0, 0, ALWAYS, false, copy_cmd_begin_selection);
-COPY_CMD(bottom_line, 0, 0, EMACS_ONLY, false, copy_cmd_bottom_line);
 COPY_CMD(cancel, 0, 0, ALWAYS, false, copy_cmd_cancel);
 COPY_CMD(clear_selection, 0, 0, ALWAYS, false, copy_cmd_clear_selection);
-COPY_CMD(copy_end_of_line, 0, 1, ALWAYS, false, copy_cmd_copy_end_of_line);
-COPY_CMD(copy_end_of_line_and_cancel, 0, 1, ALWAYS, false, copy_cmd_copy_end_of_line_and_cancel);
-COPY_CMD(copy_pipe_end_of_line, 0, 2, ALWAYS, false, copy_cmd_copy_pipe_end_of_line);
-COPY_CMD(copy_pipe_end_of_line_and_cancel, 0, 2, ALWAYS, false, copy_cmd_copy_pipe_end_of_line_and_cancel);
-COPY_CMD(copy_line, 0, 1, ALWAYS, false, copy_cmd_copy_line);
-COPY_CMD(copy_line_and_cancel, 0, 1, ALWAYS, false, copy_cmd_copy_line_and_cancel);
-COPY_CMD(copy_pipe_line, 0, 2, ALWAYS, false, copy_cmd_copy_pipe_line);
-COPY_CMD(copy_pipe_line_and_cancel, 0, 2, ALWAYS, false, copy_cmd_copy_pipe_line_and_cancel);
-COPY_CMD(copy_pipe_no_clear, 0, 2, NEVER, false, copy_cmd_copy_pipe_no_clear);
-COPY_CMD(copy_pipe, 0, 2, ALWAYS, false, copy_cmd_copy_pipe);
-COPY_CMD(copy_pipe_and_cancel, 0, 2, ALWAYS, false, copy_cmd_copy_pipe_and_cancel);
-COPY_CMD(copy_selection_no_clear, 0, 1, NEVER, false, copy_cmd_copy_selection_no_clear);
-COPY_CMD(copy_selection, 0, 1, ALWAYS, false, copy_cmd_copy_selection);
-COPY_CMD(copy_selection_and_cancel, 0, 1, ALWAYS, false, copy_cmd_copy_selection_and_cancel);
+COPY_CMD(copy_pipe_end_of_line_and_cancel, 0, 0, ALWAYS, false, copy_cmd_copy_pipe_end_of_line_and_cancel);
+COPY_CMD(copy_pipe_and_cancel, 0, 0, ALWAYS, false, copy_cmd_copy_pipe_and_cancel);
 COPY_CMD(cursor_down, 0, 0, EMACS_ONLY, false, copy_cmd_cursor_down);
-COPY_CMD(cursor_down_and_cancel, 0, 0, ALWAYS, false, copy_cmd_cursor_down_and_cancel);
 COPY_CMD(cursor_left, 0, 0, EMACS_ONLY, false, copy_cmd_cursor_left);
 COPY_CMD(cursor_right, 0, 0, EMACS_ONLY, false, copy_cmd_cursor_right);
 COPY_CMD(cursor_up, 0, 0, EMACS_ONLY, false, copy_cmd_cursor_up);
@@ -1463,7 +1037,6 @@ COPY_CMD(cursor_centre_horizontal, 0, 0, EMACS_ONLY, false, copy_cmd_centre_hori
 COPY_CMD(end_of_line, 0, 0, EMACS_ONLY, false, copy_cmd_end_of_line);
 COPY_CMD(goto_line, 1, 1, EMACS_ONLY, false, copy_cmd_goto_line);
 COPY_CMD(halfpage_down, 0, 0, EMACS_ONLY, false, copy_cmd_halfpage_down);
-COPY_CMD(halfpage_down_and_cancel, 0, 0, ALWAYS, false, copy_cmd_halfpage_down_and_cancel);
 COPY_CMD(halfpage_up, 0, 0, EMACS_ONLY, false, copy_cmd_halfpage_up);
 COPY_CMD(history_bottom, 0, 0, EMACS_ONLY, false, copy_cmd_history_bottom);
 COPY_CMD(history_top, 0, 0, EMACS_ONLY, false, copy_cmd_history_top);
@@ -1474,52 +1047,29 @@ COPY_CMD(jump_reverse, 0, 0, EMACS_ONLY, false, copy_cmd_jump_reverse);
 COPY_CMD(jump_to_backward, 1, 1, EMACS_ONLY, false, copy_cmd_jump_to_backward);
 COPY_CMD(jump_to_forward, 1, 1, EMACS_ONLY, false, copy_cmd_jump_to_forward);
 COPY_CMD(jump_to_mark, 0, 0, ALWAYS, false, copy_cmd_jump_to_mark);
-COPY_CMD(next_prompt, 0, 0, ALWAYS, false, copy_cmd_next_prompt);
-COPY_CMD(previous_prompt, 0, 0, ALWAYS, false, copy_cmd_previous_prompt);
 COPY_CMD(middle_line, 0, 0, EMACS_ONLY, false, copy_cmd_middle_line);
 COPY_CMD(next_matching_bracket, 0, 0, ALWAYS, false, copy_cmd_next_matching_bracket);
 COPY_CMD(next_paragraph, 0, 0, EMACS_ONLY, false, copy_cmd_next_paragraph);
-COPY_CMD(next_space, 0, 0, EMACS_ONLY, false, copy_cmd_next_space);
-COPY_CMD(next_space_end, 0, 0, EMACS_ONLY, false, copy_cmd_next_space_end);
-COPY_CMD(next_word, 0, 0, EMACS_ONLY, false, copy_cmd_next_word);
 COPY_CMD(next_word_end, 0, 0, EMACS_ONLY, false, copy_cmd_next_word_end);
-COPY_CMD(other_end, 0, 0, EMACS_ONLY, false, copy_cmd_other_end);
 COPY_CMD(page_down, 0, 0, EMACS_ONLY, false, copy_cmd_page_down);
-COPY_CMD(page_down_and_cancel, 0, 0, ALWAYS, false, copy_cmd_page_down_and_cancel);
 COPY_CMD(page_up, 0, 0, EMACS_ONLY, false, copy_cmd_page_up);
-COPY_CMD(pipe_no_clear, 0, 1, NEVER, false, copy_cmd_pipe_no_clear);
-COPY_CMD(pipe, 0, 1, ALWAYS, false, copy_cmd_pipe);
-COPY_CMD(pipe_and_cancel, 0, 1, ALWAYS, false, copy_cmd_pipe_and_cancel);
 COPY_CMD(previous_matching_bracket, 0, 0, ALWAYS, false, copy_cmd_previous_matching_bracket);
 COPY_CMD(previous_paragraph, 0, 0, EMACS_ONLY, false, copy_cmd_previous_paragraph);
-COPY_CMD(previous_space, 0, 0, EMACS_ONLY, false, copy_cmd_previous_space);
 COPY_CMD(previous_word, 0, 0, EMACS_ONLY, false, copy_cmd_previous_word);
-COPY_CMD(rectangle_on, 0, 0, ALWAYS, false, copy_cmd_rectangle_on);
-COPY_CMD(rectangle_off, 0, 0, ALWAYS, false, copy_cmd_rectangle_off);
 COPY_CMD(rectangle_toggle, 0, 0, ALWAYS, false, copy_cmd_rectangle_toggle);
 COPY_CMD(refresh_from_pane, 0, 0, ALWAYS, false, copy_cmd_refresh_from_pane);
-COPY_CMD(scroll_bottom, 0, 0, ALWAYS, false, copy_cmd_scroll_bottom);
 COPY_CMD(scroll_down, 0, 0, EMACS_ONLY, false, copy_cmd_scroll_down);
-COPY_CMD(scroll_down_and_cancel, 0, 0, ALWAYS, false, copy_cmd_scroll_down_and_cancel);
-COPY_CMD(scroll_middle, 0, 0, ALWAYS, false, copy_cmd_scroll_middle);
 COPY_CMD(scroll_to_mouse, 0, 0, EMACS_ONLY, false, copy_cmd_scroll_to_mouse);
-COPY_CMD(scroll_top, 0, 0, ALWAYS, false, copy_cmd_scroll_top);
 COPY_CMD(scroll_up, 0, 0, EMACS_ONLY, false, copy_cmd_scroll_up);
 COPY_CMD(search_again, 0, 0, ALWAYS, true, copy_cmd_search_again);
 COPY_CMD(search_backward, 0, 1, ALWAYS, true, copy_cmd_search_backward);
-COPY_CMD(search_backward_text, 0, 1, ALWAYS, true, copy_cmd_search_backward_text);
 COPY_CMD(search_backward_incremental, 1, 1, ALWAYS, true, copy_cmd_search_backward_incremental);
-COPY_CMD(search_forward, 0, 1, ALWAYS, true, copy_cmd_search_forward);
-COPY_CMD(search_forward_text, 0, 1, ALWAYS, true, copy_cmd_search_forward_text);
 COPY_CMD(search_forward_incremental, 1, 1, ALWAYS, true, copy_cmd_search_forward_incremental);
 COPY_CMD(search_reverse, 0, 0, ALWAYS, true, copy_cmd_search_reverse);
 COPY_CMD(select_line, 0, 0, ALWAYS, false, copy_cmd_select_line);
 COPY_CMD(select_word, 0, 0, ALWAYS, false, copy_cmd_select_word);
-// tmux's entry has clear 0, which is CLEAR_ALWAYS.
-COPY_CMD(selection_mode, 0, 1, ALWAYS, false, copy_cmd_selection_mode);
 COPY_CMD(set_mark, 0, 0, ALWAYS, false, copy_cmd_set_mark);
 COPY_CMD(start_of_line, 0, 0, EMACS_ONLY, false, copy_cmd_start_of_line);
-COPY_CMD(stop_selection, 0, 0, ALWAYS, false, copy_cmd_stop_selection);
 COPY_CMD(toggle_position, 0, 0, NEVER, false, copy_cmd_toggle_position);
 COPY_CMD(top_line, 0, 0, EMACS_ONLY, false, copy_cmd_top_line);
 

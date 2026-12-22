@@ -24,7 +24,6 @@ struct sessions_environment;
 
 // A pane's flags (PANE_*).
 #define SESSIONS_PANE_REDRAW 0x1u
-#define SESSIONS_PANE_DROP 0x2u
 #define SESSIONS_PANE_FOCUSED 0x4u
 // On its tab's last-pane stack.
 #define SESSIONS_PANE_VISITED 0x8u

@@ -28,9 +28,5 @@ bool sessions_query_pane_exit(const struct sessions_core *core, uint32_t pane, i
 // pane_of_pid: the first pane (by number) whose program is the process; with live, only one not yet
 // exited.
 bool sessions_query_pane_of_pid(const struct sessions_core *core, uint32_t pid, bool live, uint32_t *pane);
-// pane_respawn: the pane with these words, what runs there ended (respawn -k), started with its
-// start environment, for a function's call (its sink) or none.
-STATUS enum status sessions_query_pane_respawn(struct sessions_core *core, uint32_t pane, const str *argv,
-                                               size_t argc, struct sessions_sink *sink, struct error *err);
 
 #endif

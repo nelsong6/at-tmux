@@ -117,7 +117,7 @@ static int input_pane_set_client_cb(void *owner, struct vt_tty_ctx *ctx, uint32_
     if (wp->layout_cell == SESSIONS_NO_CELL) {
         return 0;
     }
-    if ((wp->flags & (SESSIONS_PANE_REDRAW | SESSIONS_PANE_DROP)) != 0) {
+    if ((wp->flags & SESSIONS_PANE_REDRAW) != 0) {
         return -1;
     }
     if ((sessions_client_flags(cl) & SESSIONS_CLIENT_REDRAWPANES) != 0) {
@@ -407,7 +407,7 @@ static int32_t input_pane_pane_bg(void *self) {
 
 static void input_pane_paste_add(void *self, str data) {
     struct input_pane_target *pt = self;
-    sessions_paste_add(pt->pw.core, nullptr, data);
+    sessions_paste_add(pt->pw.core, data);
 }
 
 static bool input_pane_paste_top(void *self, struct buf *out) {

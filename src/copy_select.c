@@ -328,48 +328,19 @@ static void copy_set_clipboard(const struct sessions_copy_mode *c, struct sessio
 
 // Puts copied text in a new paste buffer and, with set-clipboard on, the terminals' clipboards
 // (window_copy_copy_buffer).
-void sessions_copy_copy_buffer(const struct sessions_copy_mode *c, struct sessions_core *core, const str *prefix,
-                               str data) {
+static void copy_buffer(const struct sessions_copy_mode *c, struct sessions_core *core, str data) {
     if (sessions_opts_server_number(core, STR("set-clipboard")) != 0) {
         copy_set_clipboard(c, core, data);
     }
-    sessions_paste_add(core, prefix, data);
+    sessions_paste_add(core, data);
 }
 
-void sessions_copy_copy_selection(const struct sessions_copy_mode *c, struct sessions_core *core, const str *prefix) {
+void sessions_copy_copy_selection(const struct sessions_copy_mode *c, struct sessions_core *core) {
     struct buf b;
     buf_init(&b, c->a);
     if (sessions_copy_get_selection(c, &b)) {
-        sessions_copy_copy_buffer(c, core, prefix, buf_str(&b));
+        copy_buffer(c, core, buf_str(&b));
     }
     buf_drop(&b);
 }
 
-void sessions_copy_append_selection(const struct sessions_copy_mode *c, struct sessions_core *core) {
-    struct buf b;
-    buf_init(&b, c->a);
-    if (!sessions_copy_get_selection(c, &b)) {
-        buf_drop(&b);
-        return;
-    }
-    if (sessions_opts_server_number(core, STR("set-clipboard")) != 0) {
-        copy_set_clipboard(c, core, buf_str(&b));
-    }
-    const struct sessions_paste_buffer *pb = sessions_paste_top(core->buffers);
-    struct buf data;
-    buf_init(&data, c->a);
-    struct buf name;
-    buf_init(&name, c->a);
-    bool has_name = pb != nullptr;
-    if (pb != nullptr) {
-        buf_put(&data, buf_str(&pb->data));
-        buf_put(&name, buf_str(&pb->name));
-    }
-    buf_put(&data, buf_str(&b));
-    str n = buf_str(&name);
-    struct error err;
-    (void)sessions_paste_set(core, buf_str(&data), has_name ? &n : nullptr, &err);
-    buf_drop(&name);
-    buf_drop(&data);
-    buf_drop(&b);
-}

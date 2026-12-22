@@ -46,9 +46,9 @@ void sessions_paste_sample(const struct sessions_paste_buffer *pb, struct buf *o
 
 // paste_free: a buffer goes, told as paste-buffer-deleted.
 void sessions_paste_free(struct sessions_core *core, str name);
-// paste_add: a new automatic buffer named `<prefix>N` ("buffer" for nullptr), freeing the oldest
-// automatic ones past `buffer-limit`. Empty data adds nothing.
-void sessions_paste_add(struct sessions_core *core, const str *prefix, str data);
+// paste_add: a new automatic buffer named `bufferN`, freeing the oldest automatic
+// ones past `buffer-limit`. Empty data adds nothing.
+void sessions_paste_add(struct sessions_core *core, str data);
 // paste_rename: a buffer renamed is no longer automatic; one already named new is freed. Failed
 // with why for no old name, an empty new one or no such buffer. nullptr is no name.
 STATUS enum status sessions_paste_rename(struct sessions_core *core, const str *old, const str *new_name,

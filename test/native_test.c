@@ -253,18 +253,7 @@ static struct lang_image_store *red_picture(struct allocator *a, uint32_t id, ui
     return store;
 }
 
-static struct lang_image_place *placement(struct allocator *a, uint32_t id, uint32_t col, uint32_t row,
-                                          uint32_t src_col, uint32_t cols) {
-    struct lang_image_place *pl = lang_new(a, &lang_image_place_desc);
-    pl->id = id;
-    pl->col = col;
-    pl->row = row;
-    pl->src_col = src_col;
-    pl->cols = cols;
-    return pl;
-}
-
-TEST(a_stored_picture_is_checked_and_a_placement_cut_from_it) {
+TEST(a_stored_picture_is_checked_and_replaced_by_its_id) {
     struct allocator *a = alloc_heap();
     struct sessions_native_images s = {0};
     str why = STR("");
@@ -288,30 +277,6 @@ TEST(a_stored_picture_is_checked_and_a_placement_cut_from_it) {
     EXPECT(!sessions_native_image_store(a, &s, store, &why));
     lang_free(a, &lang_image_store_desc, store);
     EXPECT_EQ(s.len, 1);
-
-    // The last column's cells, to the edge: 3 pixels wide, the whole height.
-    struct lang_image_place *pl = placement(a, 7, 0, 0, 3, 0);
-    struct sessions_native_cut cut;
-    CHECK(sessions_native_image_cut(a, &s, pl, &cut));
-    EXPECT_EQ(cut.width, 3);
-    EXPECT_EQ(cut.height, 4);
-    // 3 by 4 pixels of 4 bytes.
-    EXPECT_EQ(cut.pixels.len, 48);
-    buf_drop(&cut.pixels);
-    vt_sixel_drop(&cut.sixel);
-    // Two cells from the second: 4 pixels; past the picture or a picture not stored, nothing.
-    pl->src_col = 1;
-    pl->cols = 2;
-    CHECK(sessions_native_image_cut(a, &s, pl, &cut));
-    EXPECT_EQ(cut.width, 4);
-    buf_drop(&cut.pixels);
-    vt_sixel_drop(&cut.sixel);
-    pl->src_col = 4;
-    EXPECT(!sessions_native_image_cut(a, &s, pl, &cut));
-    pl->src_col = 0;
-    pl->id = 9;
-    EXPECT(!sessions_native_image_cut(a, &s, pl, &cut));
-    lang_free(a, &lang_image_place_desc, pl);
 
     sessions_native_image_drop(&s, 7);
     EXPECT_EQ(s.len, 0);
@@ -1345,21 +1310,15 @@ TEST(a_respawned_pane_is_native_with_or_without_dash_n_and_a_relaunch_keeps_it) 
     CHECK(p->native && p->native_app && p->pty == nullptr);
     EXPECT(f.starts == 2);
 
-    // The world's role-call respawn into the pane: native still.
-    CHECK(sessions_query_pane_respawn(core, pane, app, 1, nullptr, &err) == status_ok);
-    p = sessions_core_pane(core, pane);
-    CHECK(p->native && p->native_app && p->pty == nullptr);
-    EXPECT(f.starts == 3);
-
     // PaneRespawn and TabRespawn with -N: native.
     CHECK(pane_respawn(core, pane, app, 1, true) == SESSIONS_CMD_NORMAL);
     p = sessions_core_pane(core, pane);
     CHECK(p->native && p->native_app);
-    EXPECT(f.starts == 4);
+    EXPECT(f.starts == 3);
     CHECK(tab_respawn(core, tab, app, 1, true) == SESSIONS_CMD_NORMAL);
     p = sessions_core_pane(core, pane);
     CHECK(p->native && p->native_app);
-    EXPECT(f.starts == 5);
+    EXPECT(f.starts == 4);
 
     // TabRespawn with words no app has (ix.exe's path first, a form nothing gives now): refused; its app
     // was asked to end and none started, and the pane is dead with no terminal.
@@ -1367,23 +1326,23 @@ TEST(a_respawned_pane_is_native_with_or_without_dash_n_and_a_relaunch_keeps_it) 
     p = sessions_core_pane(core, pane);
     CHECK(p != nullptr && !p->native_running && p->pty == nullptr);
     EXPECT((p->flags & SESSIONS_PANE_EXITED) != 0);
-    EXPECT(f.starts == 5 && f.stopped == 5);
+    EXPECT(f.starts == 4 && f.stopped == 4);
 
     // PaneRespawn makes it native again, and with words no app has is refused the same.
     CHECK(pane_respawn(core, pane, app, 1, true) == SESSIONS_CMD_NORMAL);
     p = sessions_core_pane(core, pane);
     CHECK(p->native && p->native_app && p->pty == nullptr);
-    EXPECT(f.starts == 6);
+    EXPECT(f.starts == 5);
     CHECK(pane_respawn(core, pane, child, 3, false) == SESSIONS_CMD_ERROR);
     p = sessions_core_pane(core, pane);
     CHECK(p != nullptr && !p->native_running && p->pty == nullptr);
-    EXPECT(f.starts == 6 && f.stopped == 6);
+    EXPECT(f.starts == 5 && f.stopped == 5);
 
     // PaneRespawn without -N and an app's words: native, as every pane that starts is.
     CHECK(pane_respawn(core, pane, app, 1, false) == SESSIONS_CMD_NORMAL);
     p = sessions_core_pane(core, pane);
     CHECK(p->native && p->native_app && p->pty == nullptr);
-    EXPECT(f.starts == 7);
+    EXPECT(f.starts == 6);
 
     buf_drop(&world);
     buf_drop(&f.arg);

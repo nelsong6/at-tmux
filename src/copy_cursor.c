@@ -506,13 +506,6 @@ void sessions_copy_cursor_jump_to_back(struct sessions_copy_mode *c) {
     }
 }
 
-void sessions_copy_cursor_next_word(struct sessions_copy_mode *c, str separators) {
-    struct vt_grid_reader gr;
-    copy_reader(c, 0, &gr);
-    vt_grid_reader_cursor_next_word(&gr, separators);
-    copy_reader_down(c, &gr, false);
-}
-
 void sessions_copy_next_word_end_pos(const struct sessions_copy_mode *c, str separators, uint32_t *px, uint32_t *py) {
     struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
@@ -548,38 +541,6 @@ void sessions_copy_cursor_previous_word(struct sessions_copy_mode *c, str separa
     copy_reader(c, 0, &gr);
     vt_grid_reader_cursor_previous_word(&gr, separators, already, stop_at_eol);
     copy_reader_up(c, &gr);
-}
-
-void sessions_copy_cursor_prompt(struct sessions_copy_mode *c, bool down) {
-    const struct vt_grid *gd = &c->backing.grid;
-    uint32_t line = gd->hsize - c->oy + c->cy;
-    int32_t flag = VT_GRID_LINE_START_PROMPT;
-    uint32_t end_line = down ? gd->hsize + gd->sy - 1 : 0;
-    for (;;) {
-        if (line == end_line) {
-            return;
-        }
-        if (down) {
-            line++;
-        } else {
-            line--;
-        }
-        const struct vt_grid_line *gl = vt_grid_peek_line(gd, line);
-        if (gl != nullptr && (gl->flags & flag) != 0) {
-            break;
-        }
-    }
-    uint32_t hsize = gd->hsize;
-    c->cx = 0;
-    if (line > hsize) {
-        c->cy = line - hsize;
-        c->oy = 0;
-    } else {
-        c->cy = 0;
-        c->oy = hsize - line;
-    }
-    sessions_copy_update_selection(c, true, false);
-    c->dirty = true;
 }
 
 void sessions_copy_scroll_up(struct sessions_copy_mode *c, uint32_t ny) {

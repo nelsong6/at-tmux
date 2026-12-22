@@ -116,7 +116,6 @@ enum sessions_term_code : uint16_t {
     SESSIONS_TTYC_SE,
     SESSIONS_TTYC_SETULC1,
     SESSIONS_TTYC_SGR0,
-    SESSIONS_TTYC_SXL,
     SESSIONS_TTYC_SS,
     SESSIONS_TTYC_SYNC,
 };

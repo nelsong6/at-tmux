@@ -463,23 +463,6 @@ void sessions_set_program_name(str path, struct buf *out) {
     buf_put(out, name);
 }
 
-void sessions_set_line_program(str line, struct buf *out) {
-    char quote = 0;
-    if (line.len != 0 && (line.ptr[0] == '"' || line.ptr[0] == '\'')) {
-        quote = line.ptr[0];
-        line = str_slice(line, 1, set_minus(line.len, 1));
-    }
-    size_t end = line.len;
-    for (size_t i = 0; i < line.len; i++) {
-        char c = line.ptr[i];
-        if (quote != 0 ? c == quote : c == ' ' || c == '\t') {
-            end = i;
-            break;
-        }
-    }
-    sessions_set_program_name(str_slice(line, 0, end), out);
-}
-
 // A pane's words as the program it runs and its arguments, onto out: its app and the app's words,
 // and the line's own words where the world's shell was given a line to run or the pane one word.
 static void set_pane_line(const struct sessions_core *core, const struct sessions_pane *p, struct platform_buf_list *out) {

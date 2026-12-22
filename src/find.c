@@ -1231,9 +1231,6 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
             has_pane = true;
             pane = head;
             break;
-        case SESSIONS_TARGET_NONE:
-        case SESSIONS_TARGET_CLIENT:
-            break;
         }
     }
 

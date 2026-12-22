@@ -27,12 +27,10 @@ struct sessions_core;
 
 // What `-t` (or `-s`) finds for a command (cmd-find.c's CMD_FIND_* types and flags).
 enum sessions_target_kind {
-    SESSIONS_TARGET_NONE,
     SESSIONS_TARGET_SESSION,
     SESSIONS_TARGET_TAB,
     SESSIONS_TARGET_TAB_INDEX,
     SESSIONS_TARGET_PANE,
-    SESSIONS_TARGET_CLIENT,
 };
 
 struct sessions_sink;

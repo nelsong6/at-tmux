@@ -1,12 +1,9 @@
 // house: counter
 // A native pane's pictures (native.h): the pixels its program stores (ImageStore), which come from
-// outside, so this file is counter code (kb c-world-zones-and-rules), and the part of one a
-// placement shows (ImagePlace), cut from them.
+// outside, so this file is counter code (kb c-world-zones-and-rules).
 #include "sessions/native.h"
 
 #include <stdckdint.h>
-
-#include "vt/image_sixel.h"
 
 // Most a stored picture may be: a 4096-pixel square of RGBA, as a kitty transmission.
 #define NATIVE_IMAGE_LIMIT (4096ULL * 4096ULL * 4ULL)
@@ -19,40 +16,12 @@ static uint64_t native_image_mul(uint64_t a, uint64_t b) {
     return r;
 }
 
-static uint32_t native_image_add(uint32_t a, uint32_t b) {
-    uint32_t r;
-    if (ckd_add(&r, a, b)) {
-        fault("native image: %u + %u overflows", a, b);
-    }
-    return r;
-}
-
-static uint32_t native_image_sub(uint32_t a, uint32_t b) {
-    uint32_t r;
-    if (ckd_sub(&r, a, b)) {
-        fault("native image: %u - %u is below zero", a, b);
-    }
-    return r;
-}
-
-static uint64_t native_image_add64(uint64_t a, uint64_t b) {
-    uint64_t r;
-    if (ckd_add(&r, a, b)) {
-        fault("native image: %llu + %llu overflows", (unsigned long long)a, (unsigned long long)b);
-    }
-    return r;
-}
-
 static size_t native_image_less(size_t a, size_t b) {
     size_t r;
     if (ckd_sub(&r, a, b)) {
         fault("native image: %zu - %zu is below zero", a, b);
     }
     return r;
-}
-
-static uint32_t native_image_min(uint32_t a, uint32_t b) {
-    return a < b ? a : b;
 }
 
 static size_t native_image_find(const struct sessions_native_images *s, uint32_t id) {
@@ -137,48 +106,3 @@ void sessions_native_images_drop(struct allocator *a, struct sessions_native_ima
     *s = (struct sessions_native_images){0};
 }
 
-bool sessions_native_image_cut(struct allocator *a, const struct sessions_native_images *s,
-                               const struct lang_image_place *place, struct sessions_native_cut *out) {
-    size_t at = native_image_find(s, place->id);
-    if (at == s->len) {
-        return false;
-    }
-    const struct sessions_native_image *im = &s->items[at];
-    if (place->src_col >= im->cols || place->src_row >= im->rows) {
-        return false;
-    }
-    // Each of its cells' pixels, and the cells shown: to its edge when none are said.
-    uint32_t cw = im->width / im->cols;
-    uint32_t ch = im->height / im->rows;
-    uint32_t left = native_image_sub(im->cols, place->src_col);
-    uint32_t down = native_image_sub(im->rows, place->src_row);
-    uint32_t cols = place->cols == 0 ? left : native_image_min(place->cols, left);
-    uint32_t rows = place->rows == 0 ? down : native_image_min(place->rows, down);
-    uint32_t x0 = (uint32_t)native_image_mul(place->src_col, cw);
-    uint32_t y0 = (uint32_t)native_image_mul(place->src_row, ch);
-    // The last cell of the picture takes the pixels its division left over.
-    uint32_t end_col = native_image_add(place->src_col, cols);
-    uint32_t end_row = native_image_add(place->src_row, rows);
-    uint32_t x1 = end_col == im->cols ? im->width : (uint32_t)native_image_mul(end_col, cw);
-    uint32_t y1 = end_row == im->rows ? im->height : (uint32_t)native_image_mul(end_row, ch);
-    uint32_t pw = native_image_sub(x1, x0);
-    uint32_t ph = native_image_sub(y1, y0);
-    if (pw == 0 || ph == 0) {
-        return false;
-    }
-    buf_init(&out->pixels, a);
-    size_t row_bytes = (size_t)native_image_mul(pw, im->bpp);
-    for (uint32_t y = y0; y < y1; y++) {
-        size_t from = (size_t)native_image_mul(native_image_add64(native_image_mul(y, im->width), x0), im->bpp);
-        buf_put(&out->pixels, str_slice(buf_str(&im->pixels), from, row_bytes));
-    }
-    out->width = pw;
-    out->height = ph;
-    out->bpp = im->bpp;
-    const uint8_t *px = (const uint8_t *)out->pixels.ptr;
-    if (!vt_sixel_from_pixels(a, px, out->pixels.len, pw, ph, im->bpp, cw, ch, &out->sixel)) {
-        buf_drop(&out->pixels);
-        return false;
-    }
-    return true;
-}

@@ -26,11 +26,7 @@ struct sessions_environment;
 // The popup's flags (POPUP_*).
 #define SESSIONS_POPUP_CLOSEEXIT 0x1u
 #define SESSIONS_POPUP_CLOSEEXITZERO 0x2u
-// One of the core's own (the editor): its menu has no paste and no pane.
-#define SESSIONS_POPUP_INTERNAL 0x4u
 #define SESSIONS_POPUP_CLOSEANYKEY 0x8u
-// Closes when the program succeeds or is cancelled (130, Escape in fzt).
-#define SESSIONS_POPUP_CLOSEEXITCANCEL 0x10u
 
 // A popup's answer when it closes (popup_close_cb): its program's status. Called at most once; drop
 // (nullptr for none) frees data either way.

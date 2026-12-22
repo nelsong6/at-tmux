@@ -250,7 +250,7 @@ TEST(the_pickers_text_rows_read_back_typed) {
     r->id = 8;
     struct buf text;
     buf_init(&text, a);
-    sessions_answer_picker_rows(rows->rows.items, rows->rows.len, &text);
+    buf_put(&text, STR("0\tnew\ta new tab\t\t7\ttab window\n1\trename\t\tname\t8\t\n"));
 
     struct lang_picker_open *back = lang_new(a, &lang_picker_open_desc);
     sessions_answer_picker_parse_rows(a, buf_str(&text), back);

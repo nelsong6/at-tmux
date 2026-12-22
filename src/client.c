@@ -1225,8 +1225,6 @@ struct sessions_draw_leaving sessions_client_leaving(const struct sessions_core 
     switch (c->exit_type) {
     case SESSIONS_CLIENT_EXIT_SHUTDOWN:
         return (struct sessions_draw_leaving){.kind = SESSIONS_DRAW_LEAVING_SERVER_ENDED};
-    case SESSIONS_CLIENT_EXIT_REPLACED:
-        return (struct sessions_draw_leaving){.kind = SESSIONS_DRAW_LEAVING_REPLACED};
     case SESSIONS_CLIENT_EXIT_DETACH:
         return (struct sessions_draw_leaving){
             .kind = SESSIONS_DRAW_LEAVING_DETACHED, .text = buf_str(&c->exit_session), .has_text = c->has_exit_session};

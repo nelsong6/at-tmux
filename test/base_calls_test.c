@@ -28,14 +28,14 @@ TEST(strftime_gives_the_calendar_it_gave) {
     struct buf out;
     buf_init(&out, alloc_heap());
     for (size_t i = 0; i < sizeof times / sizeof times[0]; i++) {
-        struct sessions_tm tm = sessions_tm_broken_down(times[i].t, times[i].offset, false, STR(""));
+        struct sessions_tm tm = sessions_tm_broken_down(times[i].t, times[i].offset, STR(""));
         buf_clear(&out);
         sessions_strftime(STR("%a %A %b %B %j %U %W %u %w %Y-%m-%d %H:%M:%S %G %g %V"), &tm, &out);
         CHECK_STR_EQ(buf_str(&out), str_from(times[i].want));
         CHECK_EQ(tm.epoch, times[i].t);
         CHECK_EQ(tm.gmtoff, times[i].offset);
     }
-    struct sessions_tm tm = sessions_tm_broken_down(1798804800, 0, false, STR(""));
+    struct sessions_tm tm = sessions_tm_broken_down(1798804800, 0, STR(""));
     CHECK_EQ(tm.yday, 0);
     CHECK_EQ(tm.wday, 5);
     buf_clear(&out);

@@ -94,9 +94,6 @@ TEST(program_names) {
     name_is(sessions_set_program_name, "C:\\Program Files\\Git\\bin\\bash.EXE", "bash");
     name_is(sessions_set_program_name, "/usr/bin/zsh", "zsh");
     name_is(sessions_set_program_name, "a.b.exe", "a.b");
-    name_is(sessions_set_line_program, "\"C:/x y/claude.exe\" --resume", "claude");
-    name_is(sessions_set_line_program, "codex --no-daemon", "codex");
-    name_is(sessions_set_line_program, "'/opt/a b/z' q", "z");
 }
 
 static void argv_tail_is(const struct lang_program *p, size_t from, const char *const *want, size_t n) {

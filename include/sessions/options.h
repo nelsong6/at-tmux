@@ -38,7 +38,6 @@ struct sessions_format_value;
 #define SESSIONS_OPTION_IS_STYLE 0x4u
 
 // Where an option may live: server, session, tab, pane, or several (OPTIONS_TABLE_*).
-#define SESSIONS_SCOPE_NONE 0x0u
 #define SESSIONS_SCOPE_SERVER 0x1u
 #define SESSIONS_SCOPE_SESSION 0x2u
 #define SESSIONS_SCOPE_TAB 0x4u
@@ -93,10 +92,6 @@ struct sessions_option_name_pair {
 };
 extern const struct sessions_option_name_pair sessions_options_other_names[];
 extern const size_t sessions_options_other_name_count;
-
-// A Claude window's state as a colour, unless @claude-style says otherwise: blue while working,
-// amber while it needs the user (waiting or attention).
-extern const char sessions_options_claude_style[];
 
 enum sessions_option_value_kind {
     SESSIONS_VALUE_STRING,

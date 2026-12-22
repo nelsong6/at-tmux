@@ -14,11 +14,6 @@
 #include "platform/file.h"
 
 void sessions_file_strerror(int32_t error, struct buf *out) {
-#ifdef _WIN32
-    bool unix = false;
-#else
-    bool unix = true;
-#endif
     switch (error) {
     case 0:
         buf_put(out, STR("Success"));
@@ -26,26 +21,14 @@ void sessions_file_strerror(int32_t error, struct buf *out) {
     case SESSIONS_ENOENT:
         buf_put(out, STR("No such file or directory"));
         return;
-    case SESSIONS_EINTR:
-        buf_put(out, unix ? STR("Interrupted system call") : STR("Interrupted function call"));
-        return;
     case SESSIONS_EIO:
         buf_put(out, STR("Input/output error"));
-        return;
-    case SESSIONS_E2BIG:
-        buf_put(out, unix ? STR("Argument list too long") : STR("Arg list too long"));
         return;
     case SESSIONS_EBADF:
         buf_put(out, STR("Bad file descriptor"));
         return;
-    case SESSIONS_ENOMEM:
-        buf_put(out, unix ? STR("Cannot allocate memory") : STR("Not enough space"));
-        return;
     case SESSIONS_EACCES:
         buf_put(out, STR("Permission denied"));
-        return;
-    case SESSIONS_EINVAL:
-        buf_put(out, STR("Invalid argument"));
         return;
     default:
         buf_format(out, "Unknown error %d", error);

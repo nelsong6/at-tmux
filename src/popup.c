@@ -322,8 +322,7 @@ static void popup_handle_drag(struct sessions_core *core, struct sessions_popup 
     }
 }
 
-// The popup's menu (popup_menu_items): close, paste, fill, centre, and into a pane; an internal
-// popup's only close, fill and centre.
+// The popup's menu (popup_menu_items): close, paste, fill, centre, and into a pane.
 static void popup_open_menu(struct sessions_core *core, struct sessions_popup *pd, const struct sessions_mouse *m) {
     uint32_t sx;
     uint32_t sy;
@@ -332,29 +331,25 @@ static void popup_open_menu(struct sessions_core *core, struct sessions_popup *p
     sessions_menu_init(&menu, core->a, STR(""));
     str close = STR("Close");
     sessions_menu_add(&menu, &close, 'q', nullptr, sx);
-    if ((pd->flags & SESSIONS_POPUP_INTERNAL) == 0) {
-        const struct sessions_paste_buffer *pb = sessions_paste_top(core->buffers);
-        if (pb != nullptr) {
-            struct buf paste;
-            buf_init(&paste, core->a);
-            buf_format(&paste, "Paste #[underscore]%.*s", (int)pb->name.len, pb->name.ptr);
-            str label = buf_str(&paste);
-            sessions_menu_add(&menu, &label, 'p', nullptr, sx);
-            buf_drop(&paste);
-        }
+    const struct sessions_paste_buffer *pb = sessions_paste_top(core->buffers);
+    if (pb != nullptr) {
+        struct buf paste;
+        buf_init(&paste, core->a);
+        buf_format(&paste, "Paste #[underscore]%.*s", (int)pb->name.len, pb->name.ptr);
+        str label = buf_str(&paste);
+        sessions_menu_add(&menu, &label, 'p', nullptr, sx);
+        buf_drop(&paste);
     }
     sessions_menu_add(&menu, nullptr, PLATFORM_KEYC_NONE, nullptr, sx);
     str fill = STR("Fill Space");
     sessions_menu_add(&menu, &fill, 'F', nullptr, sx);
     str centre = STR("Centre");
     sessions_menu_add(&menu, &centre, 'C', nullptr, sx);
-    if ((pd->flags & SESSIONS_POPUP_INTERNAL) == 0) {
-        sessions_menu_add(&menu, nullptr, PLATFORM_KEYC_NONE, nullptr, sx);
-        str horizontal = STR("To Horizontal Pane");
-        sessions_menu_add(&menu, &horizontal, 'h', nullptr, sx);
-        str vertical = STR("To Vertical Pane");
-        sessions_menu_add(&menu, &vertical, 'v', nullptr, sx);
-    }
+    sessions_menu_add(&menu, nullptr, PLATFORM_KEYC_NONE, nullptr, sx);
+    str horizontal = STR("To Horizontal Pane");
+    sessions_menu_add(&menu, &horizontal, 'h', nullptr, sx);
+    str vertical = STR("To Vertical Pane");
+    sessions_menu_add(&menu, &vertical, 'v', nullptr, sx);
     uint32_t half = (menu.width + 4) / 2;
     uint32_t x = m->x >= half ? m->x - half : 0;
     popup_close_menu(pd);
@@ -639,7 +634,7 @@ static int popup_key_event(struct sessions_core *core, struct sessions_popup *pd
         }
     }
 
-    uint32_t closing = SESSIONS_POPUP_CLOSEEXIT | SESSIONS_POPUP_CLOSEEXITZERO | SESSIONS_POPUP_CLOSEEXITCANCEL;
+    uint32_t closing = SESSIONS_POPUP_CLOSEEXIT | SESSIONS_POPUP_CLOSEEXITZERO;
     bool closes_on_exit = (pd->flags & closing) != 0;
     if ((!closes_on_exit || !pd->has_job) && (event->key == 0x1b || event->key == ('c' | PLATFORM_KEYC_CTRL))) {
         return 1;
@@ -1409,7 +1404,7 @@ static int32_t popup_default_fg(void *self) {
 
 static void popup_paste_add(void *self, str data) {
     struct popup_target *pt = self;
-    sessions_paste_add(pt->core, nullptr, data);
+    sessions_paste_add(pt->core, data);
 }
 
 static bool popup_paste_top(void *self, struct buf *out) {
@@ -1597,8 +1592,7 @@ void sessions_popup_program_ended(struct sessions_core *core, uint64_t popup, in
     }
     pd->status = status;
     bool close = (pd->flags & SESSIONS_POPUP_CLOSEEXIT) != 0 ||
-                 ((pd->flags & SESSIONS_POPUP_CLOSEEXITZERO) != 0 && pd->status == 0) ||
-                 ((pd->flags & SESSIONS_POPUP_CLOSEEXITCANCEL) != 0 && (pd->status == 0 || pd->status == 130));
+                 ((pd->flags & SESSIONS_POPUP_CLOSEEXITZERO) != 0 && pd->status == 0);
     if (close) {
         sessions_client_clear_overlay(core, pd->client);
     }

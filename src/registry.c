@@ -37,7 +37,6 @@ void sessions_registry_init(struct sessions_registry *r, struct allocator *a) {
 void sessions_registry_drop(struct sessions_registry *r) {
     struct allocator *a = r->a;
     REGISTRY_FREE(a, r->listeners);
-    REGISTRY_FREE(a, r->options);
     REGISTRY_FREE(a, r->option_defaults);
     for (size_t i = 0; i < r->default_bindings.len; i++) {
         sessions_action_drop(a, &r->default_bindings.items[i].action);
@@ -109,13 +108,6 @@ void sessions_registry_channel(struct sessions_registry *r, struct sessions_regi
         }
     }
     REGISTRY_PUSH(r->a, r->channels, channel);
-}
-
-void sessions_registry_options(struct sessions_registry *r, const struct sessions_option_entry *entries,
-                               size_t count) {
-    for (size_t i = 0; i < count; i++) {
-        REGISTRY_PUSH(r->a, r->options, &entries[i]);
-    }
 }
 
 const struct sessions_handler *sessions_registry_named(const struct sessions_registry *r, str name) {

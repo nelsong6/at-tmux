@@ -168,7 +168,6 @@ struct sessions_registry {
     // registers it; nullptr for one no piece has. lang_command_count long. Nothing looks a function up by name.
     const struct sessions_command_entry **functions;
     SESSIONS_REGISTRY_LIST(struct sessions_listener) listeners;
-    SESSIONS_REGISTRY_LIST(const struct sessions_option_entry *) options;
     // The world's defaults over the table's ("name" or "name[i]", value text): at-defaults'
     // options, which option set -u returns to.
     SESSIONS_REGISTRY_LIST(struct sessions_registry_option_default) option_defaults;
@@ -253,9 +252,6 @@ const struct sessions_command_entry *sessions_registry_function(const struct ses
 void sessions_registry_listen(struct sessions_registry *r, struct sessions_listener listener);
 // The handler of a kind of channel in process; one a kind.
 void sessions_registry_channel(struct sessions_registry *r, struct sessions_registry_channel channel);
-// A piece's options join the table before any config is read (option_table_register).
-void sessions_registry_options(struct sessions_registry *r, const struct sessions_option_entry *entries,
-                               size_t count);
 // The function a name names, or nullptr: read once where a person types or reads a name (`key bind ... handler
 // <name>`, a menu's or display's `handler <name>`, the palette's rows) and where the move's carried binding is put in
 // again, never as a key, pick or hook runs (each holds its function: SESSIONS_ACTION_CALL).

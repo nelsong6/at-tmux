@@ -255,29 +255,13 @@ uint32_t sessions_copy_cursor_line(const struct sessions_copy_mode *c);
 // mouse, a menu entry or a prompt's answer holds the one it calls, and calls it by sessions_copy_call, with no
 // name looked up and no words read.
 struct sessions_copy_command;
-extern const struct sessions_copy_command sessions_copy_cmd_append_selection;
-extern const struct sessions_copy_command sessions_copy_cmd_append_selection_and_cancel;
 extern const struct sessions_copy_command sessions_copy_cmd_back_to_indentation;
 extern const struct sessions_copy_command sessions_copy_cmd_begin_selection;
-extern const struct sessions_copy_command sessions_copy_cmd_bottom_line;
 extern const struct sessions_copy_command sessions_copy_cmd_cancel;
 extern const struct sessions_copy_command sessions_copy_cmd_clear_selection;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_end_of_line;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_end_of_line_and_cancel;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_pipe_end_of_line;
 extern const struct sessions_copy_command sessions_copy_cmd_copy_pipe_end_of_line_and_cancel;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_line;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_line_and_cancel;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_pipe_line;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_pipe_line_and_cancel;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_pipe_no_clear;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_pipe;
 extern const struct sessions_copy_command sessions_copy_cmd_copy_pipe_and_cancel;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_selection_no_clear;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_selection;
-extern const struct sessions_copy_command sessions_copy_cmd_copy_selection_and_cancel;
 extern const struct sessions_copy_command sessions_copy_cmd_cursor_down;
-extern const struct sessions_copy_command sessions_copy_cmd_cursor_down_and_cancel;
 extern const struct sessions_copy_command sessions_copy_cmd_cursor_left;
 extern const struct sessions_copy_command sessions_copy_cmd_cursor_right;
 extern const struct sessions_copy_command sessions_copy_cmd_cursor_up;
@@ -286,7 +270,6 @@ extern const struct sessions_copy_command sessions_copy_cmd_cursor_centre_horizo
 extern const struct sessions_copy_command sessions_copy_cmd_end_of_line;
 extern const struct sessions_copy_command sessions_copy_cmd_goto_line;
 extern const struct sessions_copy_command sessions_copy_cmd_halfpage_down;
-extern const struct sessions_copy_command sessions_copy_cmd_halfpage_down_and_cancel;
 extern const struct sessions_copy_command sessions_copy_cmd_halfpage_up;
 extern const struct sessions_copy_command sessions_copy_cmd_history_bottom;
 extern const struct sessions_copy_command sessions_copy_cmd_history_top;
@@ -297,51 +280,29 @@ extern const struct sessions_copy_command sessions_copy_cmd_jump_reverse;
 extern const struct sessions_copy_command sessions_copy_cmd_jump_to_backward;
 extern const struct sessions_copy_command sessions_copy_cmd_jump_to_forward;
 extern const struct sessions_copy_command sessions_copy_cmd_jump_to_mark;
-extern const struct sessions_copy_command sessions_copy_cmd_next_prompt;
-extern const struct sessions_copy_command sessions_copy_cmd_previous_prompt;
 extern const struct sessions_copy_command sessions_copy_cmd_middle_line;
 extern const struct sessions_copy_command sessions_copy_cmd_next_matching_bracket;
 extern const struct sessions_copy_command sessions_copy_cmd_next_paragraph;
-extern const struct sessions_copy_command sessions_copy_cmd_next_space;
-extern const struct sessions_copy_command sessions_copy_cmd_next_space_end;
-extern const struct sessions_copy_command sessions_copy_cmd_next_word;
 extern const struct sessions_copy_command sessions_copy_cmd_next_word_end;
-extern const struct sessions_copy_command sessions_copy_cmd_other_end;
 extern const struct sessions_copy_command sessions_copy_cmd_page_down;
-extern const struct sessions_copy_command sessions_copy_cmd_page_down_and_cancel;
 extern const struct sessions_copy_command sessions_copy_cmd_page_up;
-extern const struct sessions_copy_command sessions_copy_cmd_pipe_no_clear;
-extern const struct sessions_copy_command sessions_copy_cmd_pipe;
-extern const struct sessions_copy_command sessions_copy_cmd_pipe_and_cancel;
 extern const struct sessions_copy_command sessions_copy_cmd_previous_matching_bracket;
 extern const struct sessions_copy_command sessions_copy_cmd_previous_paragraph;
-extern const struct sessions_copy_command sessions_copy_cmd_previous_space;
 extern const struct sessions_copy_command sessions_copy_cmd_previous_word;
-extern const struct sessions_copy_command sessions_copy_cmd_rectangle_on;
-extern const struct sessions_copy_command sessions_copy_cmd_rectangle_off;
 extern const struct sessions_copy_command sessions_copy_cmd_rectangle_toggle;
 extern const struct sessions_copy_command sessions_copy_cmd_refresh_from_pane;
-extern const struct sessions_copy_command sessions_copy_cmd_scroll_bottom;
 extern const struct sessions_copy_command sessions_copy_cmd_scroll_down;
-extern const struct sessions_copy_command sessions_copy_cmd_scroll_down_and_cancel;
-extern const struct sessions_copy_command sessions_copy_cmd_scroll_middle;
 extern const struct sessions_copy_command sessions_copy_cmd_scroll_to_mouse;
-extern const struct sessions_copy_command sessions_copy_cmd_scroll_top;
 extern const struct sessions_copy_command sessions_copy_cmd_scroll_up;
 extern const struct sessions_copy_command sessions_copy_cmd_search_again;
 extern const struct sessions_copy_command sessions_copy_cmd_search_backward;
-extern const struct sessions_copy_command sessions_copy_cmd_search_backward_text;
 extern const struct sessions_copy_command sessions_copy_cmd_search_backward_incremental;
-extern const struct sessions_copy_command sessions_copy_cmd_search_forward;
-extern const struct sessions_copy_command sessions_copy_cmd_search_forward_text;
 extern const struct sessions_copy_command sessions_copy_cmd_search_forward_incremental;
 extern const struct sessions_copy_command sessions_copy_cmd_search_reverse;
 extern const struct sessions_copy_command sessions_copy_cmd_select_line;
 extern const struct sessions_copy_command sessions_copy_cmd_select_word;
-extern const struct sessions_copy_command sessions_copy_cmd_selection_mode;
 extern const struct sessions_copy_command sessions_copy_cmd_set_mark;
 extern const struct sessions_copy_command sessions_copy_cmd_start_of_line;
-extern const struct sessions_copy_command sessions_copy_cmd_stop_selection;
 extern const struct sessions_copy_command sessions_copy_cmd_toggle_position;
 extern const struct sessions_copy_command sessions_copy_cmd_top_line;
 // Runs one: cmd's arguments are its own (none for nullptr), and its count, client, session and mouse. Arguments of
@@ -395,12 +356,10 @@ void sessions_copy_cursor_jump(struct sessions_copy_mode *c);
 void sessions_copy_cursor_jump_back(struct sessions_copy_mode *c);
 void sessions_copy_cursor_jump_to(struct sessions_copy_mode *c);
 void sessions_copy_cursor_jump_to_back(struct sessions_copy_mode *c);
-void sessions_copy_cursor_next_word(struct sessions_copy_mode *c, str separators);
 void sessions_copy_next_word_end_pos(const struct sessions_copy_mode *c, str separators, uint32_t *px, uint32_t *py);
 void sessions_copy_cursor_next_word_end(struct sessions_copy_mode *c, str separators, bool no_reset);
 void sessions_copy_previous_word_pos(const struct sessions_copy_mode *c, str separators, uint32_t *px, uint32_t *py);
 void sessions_copy_cursor_previous_word(struct sessions_copy_mode *c, str separators, bool already);
-void sessions_copy_cursor_prompt(struct sessions_copy_mode *c, bool down);
 void sessions_copy_scroll_up(struct sessions_copy_mode *c, uint32_t ny);
 void sessions_copy_scroll_down(struct sessions_copy_mode *c, uint32_t ny);
 void sessions_copy_rectangle_set(struct sessions_copy_mode *c, bool rectflag);
@@ -414,8 +373,7 @@ void sessions_copy_clear_selection(struct sessions_copy_mode *c);
 // The selected text, or with none the search match at the cursor, appended to out
 // (window_copy_get_selection); false for none.
 bool sessions_copy_get_selection(const struct sessions_copy_mode *c, struct buf *out);
-void sessions_copy_copy_selection(const struct sessions_copy_mode *c, struct sessions_core *core, const str *prefix);
-void sessions_copy_append_selection(const struct sessions_copy_mode *c, struct sessions_core *core);
+void sessions_copy_copy_selection(const struct sessions_copy_mode *c, struct sessions_core *core);
 
 // Searching (window-copy.c's search functions).
 bool sessions_copy_search_up(struct sessions_copy_mode *c, bool regex);
@@ -461,9 +419,6 @@ void sessions_copy_disarm_drag_timer(struct sessions_copy_mode *c, struct sessio
 void sessions_copy_start_drag_here(struct sessions_copy_mode *c, struct sessions_core *core, const uint32_t *client,
                                    const struct sessions_mouse *m);
 void sessions_copy_redraw_selection(struct sessions_copy_mode *c, uint32_t old_y);
-// data kept as a paste buffer and given to the clipboard (window_copy_copy_buffer).
-void sessions_copy_copy_buffer(const struct sessions_copy_mode *c, struct sessions_core *core, const str *prefix,
-                               str data);
 // Cells first to last of line py as text, appended to out (window_copy_stringify).
 void sessions_copy_stringify(const struct vt_grid *gd, uint32_t py, uint32_t first, uint32_t last,
                              struct buf *out);

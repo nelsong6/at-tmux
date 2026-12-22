@@ -147,9 +147,8 @@ static void paste_new(struct sessions_paste_buffer *pb, struct allocator *a, str
     buf_put(&pb->data, data);
 }
 
-void sessions_paste_add(struct sessions_core *core, const str *prefix, str data) {
+void sessions_paste_add(struct sessions_core *core, str data) {
     struct sessions_paste_buffers *pbs = core->buffers;
-    str pre = prefix == nullptr ? STR("buffer") : *prefix;
     if (data.len == 0) {
         return;
     }
@@ -190,7 +189,7 @@ void sessions_paste_add(struct sessions_core *core, const str *prefix, str data)
     buf_init(&name, core->a);
     for (;;) {
         buf_clear(&name);
-        buf_format(&name, "%.*s%u", (int)pre.len, pre.ptr, pbs->next_index);
+        buf_format(&name, "buffer%u", pbs->next_index);
         pbs->next_index++;
         if (vt_map_find(&pbs->buffers, &(str){name.ptr, name.len}) == nullptr) {
             break;
@@ -255,7 +254,7 @@ enum status sessions_paste_set(struct sessions_core *core, str data, const str *
         return status_ok;
     }
     if (name == nullptr) {
-        sessions_paste_add(core, nullptr, data);
+        sessions_paste_add(core, data);
         return status_ok;
     }
     if (name->len == 0) {

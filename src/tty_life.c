@@ -552,7 +552,7 @@ void sessions_tty_clipboard_answered(struct sessions_core *core, uint32_t client
     if (t == nullptr || (t->flags & SESSIONS_TTYF_OSC52QUERY) == 0) {
         return;
     }
-    sessions_paste_add(core, nullptr, data);
+    sessions_paste_add(core, data);
     sessions_tty_timer_del(core, client, SESSIONS_TIMER_TTY_CLIPBOARD);
     t = tty_life_of(core, client);
     if (t != nullptr) {

@@ -1,6 +1,5 @@
 // The options table (options-table.c): every option the core has, its type, scope, limits and
-// default. The pieces add theirs through the registry before any option is made
-// (sessions_registry_options), and the table is this list followed by theirs, in that order.
+// default.
 //
 // From tmux's options-table.c:
 // Copyright (c) 2011 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -16,12 +15,6 @@
 #else
 #define OPTIONS_TABLE_PATH_VI "/usr/bin/vi"
 #endif
-
-const char sessions_options_claude_style[] =
-    "#{?@claude-style,#{E:@claude-style},"
-    "#{?#{==:#{@claude},working},#[fg=#39bae6],"
-    "#{?#{||:#{==:#{@claude},waiting},#{==:#{@claude},attention}},"
-    "#[fg=#ffb454],}}}";
 
 bool sessions_option_entry_is_array(const struct sessions_option_entry *e) {
     return (e->flags & SESSIONS_OPTION_IS_ARRAY) != 0;

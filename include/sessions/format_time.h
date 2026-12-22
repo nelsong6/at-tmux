@@ -22,7 +22,6 @@ struct sessions_tm {
     int32_t wday;
     // 0 to 365.
     int32_t yday;
-    bool isdst;
     // Seconds east of UTC.
     int64_t gmtoff;
     // The zone's name; a view of static text.
@@ -32,7 +31,7 @@ struct sessions_tm {
 };
 
 // A time broken down at an offset from UTC (localtime_r once the zone is known).
-struct sessions_tm sessions_tm_broken_down(int64_t t, int64_t gmtoff, bool isdst, str zone);
+struct sessions_tm sessions_tm_broken_down(int64_t t, int64_t gmtoff, str zone);
 // The local time of t (localtime_r).
 struct sessions_tm sessions_localtime(int64_t t);
 // ctime_r's form, less its newline, appended to out: "Sun Dec  6 03:14:18 2026".

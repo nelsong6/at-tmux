@@ -34,7 +34,8 @@ static bool tty_out_opened(const struct sessions_ttyw *w) {
 }
 
 bool sessions_ttyw_has(const struct sessions_ttyw *w, enum sessions_term_code code) {
-    return tty_out_opened(w) && code != SESSIONS_TTYC_SXL;
+    (void)code;
+    return tty_out_opened(w);
 }
 
 bool sessions_ttyw_has_overlay_check(const struct sessions_ttyw *w) {

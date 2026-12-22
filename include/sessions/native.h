@@ -65,21 +65,6 @@ void sessions_native_image_drop(struct sessions_native_images *s, uint32_t id);
 // Forgets them all.
 void sessions_native_images_drop(struct allocator *a, struct sessions_native_images *s);
 
-// The part of a stored picture a placement shows: its pixels (pw by ph, bpp bytes each) and their
-// sixel at the picture's own cell size.
-struct sessions_native_cut {
-    struct buf pixels;
-    uint32_t width;
-    uint32_t height;
-    uint32_t bpp;
-    struct vt_sixel_image sixel;
-};
-// Cuts the cells place shows (src_col, src_row, and cols by rows of them, 0 to the picture's edge)
-// from the picture it names, into out, whose pixels are then the caller's to drop and its sixel to
-// give away; false (out untouched) if there is no such picture or the cells are outside it.
-bool sessions_native_image_cut(struct allocator *a, const struct sessions_native_images *s,
-                               const struct lang_image_place *place, struct sessions_native_cut *out);
-
 // typed.h's place for a native pane's Draw (input_pane.c), data its pane: shows the cells at the
 // pane's cells, leaving the cursor where it was; a placement of a picture not stored, or at a cell
 // outside the pane, is passed over.

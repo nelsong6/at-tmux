@@ -175,21 +175,6 @@ struct lang_record *sessions_answer_record_of(struct allocator *a, const struct 
     return record;
 }
 
-void sessions_answer_picker_rows(const struct lang_row *rows, size_t count, struct buf *out) {
-    for (size_t i = 0; i < count; i++) {
-        const struct lang_row *r = &rows[i];
-        buf_format(out, "%" PRIu32 "\t%.*s\t%.*s\t%.*s\t%" PRIu32 "\t", r->depth, (int)r->name.len, r->name.ptr,
-                   (int)r->description.len, r->description.ptr, (int)r->hint.len, r->hint.ptr, r->id);
-        for (size_t t = 0; t < r->tags.len; t++) {
-            if (t != 0) {
-                buf_put_byte(out, ' ');
-            }
-            buf_put(out, r->tags.items[t]);
-        }
-        buf_put_byte(out, '\n');
-    }
-}
-
 // The next field of line, up to a tab, taken from it.
 static str answer_field(str *line) {
     size_t tab = str_find(*line, STR("\t"));

@@ -547,8 +547,6 @@ static void server_timer(struct sessions_core *core, platform_source_id id) {
     case SESSIONS_TIMER_CLIENT_PANE_RESIZE:
         sessions_server_resize_timer(core, n);
         return;
-    case SESSIONS_TIMER_CLIENT_ACCEPT:
-        return;
     case SESSIONS_TIMER_TAB_OFFSET:
         sessions_tty_update_window_offset(core, n);
         return;

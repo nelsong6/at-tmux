@@ -11,13 +11,9 @@ struct sessions_core;
 
 // The C library's error numbers a file's end carries (errno.h's, the same on every OS).
 #define SESSIONS_ENOENT 2
-#define SESSIONS_EINTR 4
 #define SESSIONS_EIO 5
-#define SESSIONS_E2BIG 7
 #define SESSIONS_EBADF 9
-#define SESSIONS_ENOMEM 12
 #define SESSIONS_EACCES 13
-#define SESSIONS_EINVAL 22
 
 // The C library's text for an error number (strerror), as this OS's says it, appended to out.
 void sessions_file_strerror(int32_t error, struct buf *out);

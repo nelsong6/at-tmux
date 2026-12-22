@@ -339,18 +339,8 @@ enum sessions_menu_key_result sessions_menu_data_key(struct sessions_menu_data *
         }
     }
 
-    bool tab = (md->flags & SESSIONS_MENU_TAB) != 0;
     if (bare == PLATFORM_KEYC_BTAB || bare == PLATFORM_KEYC_UP || bare == 'k') {
         return menu_up(md, old, count);
-    }
-    if (bare == PLATFORM_KEYC_BSPACE && tab) {
-        return SESSIONS_MENU_CLOSE;
-    }
-    if (bare == 0x09 && tab) {
-        if (md->choice == count - 1) {
-            return SESSIONS_MENU_CLOSE;
-        }
-        return menu_down(md, old, count);
     }
     if (bare == PLATFORM_KEYC_DOWN || bare == 'j') {
         return menu_down(md, old, count);
@@ -731,10 +721,9 @@ bool sessions_menu_display(struct sessions_core *core, uint32_t client, struct s
 
 // --- Placing one ---------------------------------------------------------------------------------
 
-bool sessions_menu_position(const struct sessions_core *core, uint32_t client, const uint32_t *pane,
-                            const uint32_t *tab_index, const struct sessions_mouse *mouse,
-                            struct sessions_menu_place x, struct sessions_menu_place y, uint32_t w, uint32_t h,
-                            uint32_t *px, uint32_t *py) {
+bool sessions_menu_position(const struct sessions_core *core, uint32_t client, const uint32_t *tab_index,
+                            const struct sessions_mouse *mouse, struct sessions_menu_place x,
+                            struct sessions_menu_place y, uint32_t w, uint32_t h, uint32_t *px, uint32_t *py) {
     const struct sessions_client *cl = sessions_core_client(core, client);
     if (cl == nullptr) {
         return false;
@@ -750,15 +739,11 @@ bool sessions_menu_position(const struct sessions_core *core, uint32_t client, c
         mouse = nullptr;
     }
 
-    int64_t top = sessions_status_at_line(core, client);
     bool has_tab_status = false;
     int64_t tab_status_x = 0;
     int64_t tab_status_y = 0;
-    bool has_status_line = false;
-    int64_t status_line_y = 0;
-    if (top != -1) {
+    if (sessions_status_at_line(core, client) != -1) {
         int64_t lines = sessions_status_line_size(core, client);
-        top = top == 0 ? lines : 0;
         int64_t position = 0;
         if (cl->has_session) {
             struct sessions_place place = {SESSIONS_PLACE_SESSION, cl->session};
@@ -780,10 +765,6 @@ bool sessions_menu_position(const struct sessions_core *core, uint32_t client, c
                 }
             }
         }
-        has_status_line = true;
-        status_line_y = position == 0 ? lines + hh : tsy - lines;
-    } else {
-        top = 0;
     }
 
     int64_t centre_x = (tsx - 1) / 2 - ww / 2;
@@ -808,45 +789,17 @@ bool sessions_menu_position(const struct sessions_core *core, uint32_t client, c
         }
     }
 
-    const struct sessions_pane *wp = pane == nullptr ? nullptr : sessions_core_pane(core, *pane);
-    int64_t pane_left = 0;
-    int64_t pane_right = 0;
-    int64_t pane_bottom = 0;
-    if (wp != nullptr) {
-        uint32_t ox;
-        uint32_t oy;
-        uint32_t osx;
-        uint32_t osy;
-        sessions_tty_window_offset(core, client, &ox, &oy, &osx, &osy);
-        pane_left = (int64_t)wp->xoff - ox;
-        pane_right = (int64_t)wp->xoff + wp->sx - ox - ww;
-        if (pane_right < 0) {
-            pane_right = 0;
-        }
-        pane_bottom = top + wp->yoff + wp->sy - oy;
-    }
-
     // A value the C's format had no number for expands empty, which strtol reads as 0.
     int64_t n = 0;
     switch (x.kind) {
     case SESSIONS_MENU_PLACE_CENTRE:
-    case SESSIONS_MENU_PLACE_STATUS_LINE:
         n = centre_x;
-        break;
-    case SESSIONS_MENU_PLACE_PANE_RIGHT:
-        n = pane_right;
-        break;
-    case SESSIONS_MENU_PLACE_PANE:
-        n = pane_left;
         break;
     case SESSIONS_MENU_PLACE_MOUSE:
         n = mouse_centre_x;
         break;
     case SESSIONS_MENU_PLACE_STATUS_TAB:
         n = has_tab_status ? tab_status_x : 0;
-        break;
-    case SESSIONS_MENU_PLACE_AT:
-        n = x.x;
         break;
     }
     if (n + ww >= tsx) {
@@ -860,21 +813,11 @@ bool sessions_menu_position(const struct sessions_core *core, uint32_t client, c
     case SESSIONS_MENU_PLACE_CENTRE:
         n = centre_y;
         break;
-    case SESSIONS_MENU_PLACE_PANE:
-    case SESSIONS_MENU_PLACE_PANE_RIGHT:
-        n = pane_bottom;
-        break;
     case SESSIONS_MENU_PLACE_MOUSE:
         n = mouse_top;
         break;
-    case SESSIONS_MENU_PLACE_STATUS_LINE:
-        n = has_status_line ? status_line_y : 0;
-        break;
     case SESSIONS_MENU_PLACE_STATUS_TAB:
         n = has_tab_status ? tab_status_y : 0;
-        break;
-    case SESSIONS_MENU_PLACE_AT:
-        n = y.y;
         break;
     }
     if (n < hh) {
@@ -957,10 +900,9 @@ bool sessions_menu_open(struct sessions_core *core, const struct sessions_key_pr
     const struct sessions_mouse *mouse = press->has_event && press->event.has_mouse ? &press->event.mouse : nullptr;
     const struct sessions_found *target = &press->current;
     const uint32_t *tab_index = target->has_idx ? &target->idx : target->has_tab_index ? &target->tab_index : nullptr;
-    const uint32_t *pane = target->has_pane ? &target->pane : nullptr;
     uint32_t px;
     uint32_t py;
-    if (!sessions_menu_position(core, client, pane, tab_index, mouse, x, y, menu.width + 4, (uint32_t)menu.count + 2,
+    if (!sessions_menu_position(core, client, tab_index, mouse, x, y, menu.width + 4, (uint32_t)menu.count + 2,
                                 &px, &py)) {
         sessions_menu_drop(&menu);
         return false;

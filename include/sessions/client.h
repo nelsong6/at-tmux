@@ -29,8 +29,6 @@ enum sessions_client_exit_type : uint8_t {
     SESSIONS_CLIENT_EXIT_RETURN,
     SESSIONS_CLIENT_EXIT_SHUTDOWN,
     SESSIONS_CLIENT_EXIT_DETACH,
-    // The move started a new window.
-    SESSIONS_CLIENT_EXIT_REPLACED,
 };
 
 // A drag's calls as it moves and when it ends: a mode's (copy mode's selection).
@@ -69,7 +67,6 @@ struct sessions_client_key {
 #define SESSIONS_TIMER_CLIENT_OVERLAY 0x63
 #define SESSIONS_TIMER_CLIENT_TIDY 0x64
 #define SESSIONS_TIMER_CLIENT_PANE_RESIZE 0x65
-#define SESSIONS_TIMER_CLIENT_ACCEPT 0x67
 
 struct sessions_client {
     // Its fields grouped by size, the widest first (clang-tidy's padding check).

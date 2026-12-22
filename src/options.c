@@ -235,18 +235,13 @@ str sessions_options_map_name(str name) {
 }
 
 size_t sessions_options_table_count(const struct sessions_core *core) {
-    size_t n = sessions_options_builtin_count;
-    if (core->registry != nullptr) {
-        n += core->registry->options.len;
-    }
-    return n;
+    (void)core;
+    return sessions_options_builtin_count;
 }
 
 const struct sessions_option_entry *sessions_options_table_at(const struct sessions_core *core, size_t i) {
-    if (i < sessions_options_builtin_count) {
-        return &sessions_options_builtin[i];
-    }
-    return core->registry->options.items[i - sessions_options_builtin_count];
+    (void)core;
+    return &sessions_options_builtin[i];
 }
 
 const struct sessions_option_entry *sessions_options_table_find(const struct sessions_core *core, str name) {

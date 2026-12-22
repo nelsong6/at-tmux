@@ -213,8 +213,6 @@ STATUS enum status sessions_set_carry(struct allocator *a, struct save_file *s, 
 
 // ss_program_name: a program's name from its path: the file name without ".exe", appended to out.
 void sessions_set_program_name(str path, struct buf *out);
-// ss_line_program: the program a command line starts: its first word, without quotes or path.
-void sessions_set_line_program(str line, struct buf *out);
 // What resumes an agent's session by its saved ID: Codex's (codex:<id>) through codex, the program and its words, as a
 // new program from a; a Claude session's and the world's shell's (shell:<id>) are a program with no words, their pane's
 // run sessions_set_resume_run's; nullptr for no ID.

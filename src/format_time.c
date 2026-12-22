@@ -18,7 +18,7 @@ static int64_t format_time_rem(int64_t a, int64_t b) {
 }
 
 // The calendar is ix/base's (base/dates.h): the date, weekday and day of the year of t's wall clock.
-struct sessions_tm sessions_tm_broken_down(int64_t t, int64_t gmtoff, bool isdst, str zone) {
+struct sessions_tm sessions_tm_broken_down(int64_t t, int64_t gmtoff, str zone) {
     struct date_wall w = date_wall_of((struct date_moment){.unix = t, .offset = (int32_t)gmtoff});
     return (struct sessions_tm){
         .sec = w.second,
@@ -29,7 +29,6 @@ struct sessions_tm sessions_tm_broken_down(int64_t t, int64_t gmtoff, bool isdst
         .year = (int32_t)(w.year - 1900),
         .wday = w.weekday,
         .yday = w.year_day - 1,
-        .isdst = isdst,
         .gmtoff = gmtoff,
         .zone = zone,
         .epoch = t,
@@ -37,7 +36,7 @@ struct sessions_tm sessions_tm_broken_down(int64_t t, int64_t gmtoff, bool isdst
 }
 
 struct sessions_tm sessions_localtime(int64_t t) {
-    return sessions_tm_broken_down(t, platform_utc_offset(t), false, STR(""));
+    return sessions_tm_broken_down(t, platform_utc_offset(t), STR(""));
 }
 
 void sessions_ctime(const struct sessions_tm *tm, struct buf *out) {
