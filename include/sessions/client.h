@@ -280,7 +280,7 @@ void sessions_client_window_size(struct sessions_core *core, uint32_t client, ui
 void sessions_client_identify_window(struct sessions_core *core, uint32_t client);
 // A folder a client named, if it can be entered; else home, else the root; appended to out.
 void sessions_client_usable_cwd(str cwd, struct buf *out);
-// The first client to come loads the configuration (client_start_config).
+// The first window to come loads the configuration (client_start_config), whatever clients came before it.
 void sessions_client_start_config(struct sessions_core *core, uint32_t client);
 // Its terminal's theme; its session's panes are told of a change (client_set_theme).
 void sessions_client_set_theme(struct sessions_core *core, uint32_t client, enum vt_theme theme);

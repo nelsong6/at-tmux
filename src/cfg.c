@@ -1,4 +1,4 @@
-// The config (cfg.c): the files -f names, read when the first client comes, before it attaches;
+// The config (cfg.c): the files -f names, read when the first window comes, before it attaches;
 // their errors kept and logged once the config is done.
 //
 // A config file is the person's command syntax, each line read as the functions it calls; nothing in it is
@@ -121,12 +121,10 @@ static void cfg_load(struct sessions_core *core, str path, const uint32_t *clien
     buf_drop(&bytes);
 }
 
-void sessions_cfg_start(struct sessions_core *core) {
+void sessions_cfg_start(struct sessions_core *core, uint32_t client) {
     struct sessions_server_state *s = core->server;
-    s->has_cfg_client = vt_map_count(&core->clients) != 0;
-    if (s->has_cfg_client) {
-        s->cfg_client = ((const struct sessions_core_client_entry *)vt_map_at(&core->clients, 0))->id;
-    }
+    s->has_cfg_client = true;
+    s->cfg_client = client;
     // Held until every file has started; the files are copied first: loading may change the list.
     s->cfg_running = 1;
     struct platform_buf_list files;
@@ -135,7 +133,7 @@ void sessions_cfg_start(struct sessions_core *core) {
         platform_buf_list_push(&files, buf_str(&s->cfg_files.items[i]));
     }
     for (size_t i = 0; i < files.len; i++) {
-        cfg_load(core, buf_str(&files.items[i]), s->has_cfg_client ? &s->cfg_client : nullptr, s->cfg_quiet);
+        cfg_load(core, buf_str(&files.items[i]), &s->cfg_client, s->cfg_quiet);
     }
     platform_buf_list_drop(&files);
     if (--s->cfg_running == 0) {

@@ -1099,13 +1099,12 @@ void sessions_client_identify_window(struct sessions_core *core, uint32_t client
 }
 
 void sessions_client_start_config(struct sessions_core *core, uint32_t client) {
-    if (core->config_finished || vt_map_count(&core->clients) == 0) {
+    // Started once, by the first window, whichever clients came before it: an app that listens to the core is one too
+    // (requests), and starts no config, so waiting for the first client of all would be for good.
+    if (core->config_finished || core->server->has_cfg_client || sessions_core_client(core, client) == nullptr) {
         return;
     }
-    const struct sessions_core_client_entry *first = vt_map_at(&core->clients, 0);
-    if (first->id == client) {
-        sessions_cfg_start(core);
-    }
+    sessions_cfg_start(core, client);
 }
 
 void sessions_client_set_theme(struct sessions_core *core, uint32_t client, enum vt_theme theme) {
