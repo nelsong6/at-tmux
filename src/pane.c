@@ -568,7 +568,7 @@ void sessions_pane_paste(struct sessions_core *core, uint32_t pane, platform_key
     if (platform_key_is_paste(key) && (p->base.mode & VT_MODE_BRACKETPASTE) == 0) {
         return;
     }
-    sessions_log_debug("window_pane_paste: %.*s", (int)buf.len, buf.ptr);
+    sessions_log_debug("window_pane_paste: %zu bytes", buf.len);
     if (p->native) {
         // A native pane's program takes the paste whole, its keys aside.
         if (platform_key_is_paste(key)) {
@@ -581,7 +581,7 @@ void sessions_pane_paste(struct sessions_core *core, uint32_t pane, platform_key
     if (sessions_opts_pane_number(core, pane, STR("synchronize-panes")) != 0) {
         struct sessions_id_list targets = pane_sync_targets(core, pane);
         for (size_t i = 0; i < targets.len; i++) {
-            sessions_log_debug("window_pane_copy_paste: %.*s", (int)buf.len, buf.ptr);
+            sessions_log_debug("window_pane_copy_paste: %zu bytes", buf.len);
             sessions_pane_write(core, targets.items[i], buf);
         }
         sessions_id_list_drop(core->a, &targets);
