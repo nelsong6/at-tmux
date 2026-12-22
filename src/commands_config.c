@@ -214,7 +214,11 @@ static enum sessions_cmd_result config_load_done(struct sessions_core *core, str
         (*d)--;
     }
     sessions_log_debug("config load done: depth now %" PRIu32, *d);
-    sessions_cfg_print_causes(core, sink);
+    if (sink->typed) {
+        sessions_cfg_print_causes(core, sink);
+    } else {
+        sessions_cfg_log_causes(core); // the startup config's, a key's or a hook's: no one reads what it prints
+    }
     return SESSIONS_CMD_NORMAL;
 }
 
@@ -321,19 +325,14 @@ enum sessions_cmd_result sessions_commands_config_load(struct sessions_core *cor
     struct sessions_actions actions;
     sessions_actions_init(&actions);
     config_read_files(core, sink, &load, &actions);
-    // cmd_source_file_complete: once the startup config is done, the depth is counted back and the errors said after
-    // the commands, in the load's turn.
-    if (core->config_finished) {
-        if (load.retval == SESSIONS_CMD_ERROR && load.has_client) {
-            struct sessions_client *c = sessions_core_client(core, load.client);
-            if (c != nullptr && !c->has_session) {
-                c->retval = 1;
-            }
+    // cmd_source_file_complete: the depth is counted back and the errors said after the commands, in the load's turn.
+    if (load.retval == SESSIONS_CMD_ERROR && load.has_client) {
+        struct sessions_client *c = sessions_core_client(core, load.client);
+        if (c != nullptr && !c->has_session) {
+            c->retval = 1;
         }
-        sessions_sink_then(core, sink, &actions, config_load_done, nullptr, nullptr);
-    } else {
-        sessions_sink_then(core, sink, &actions, nullptr, nullptr, nullptr);
     }
+    sessions_sink_then(core, sink, &actions, config_load_done, nullptr, nullptr);
     platform_buf_list_drop(&load.files);
     return retval;
 }

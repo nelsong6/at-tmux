@@ -44,9 +44,6 @@ void sessions_server_state_free(struct sessions_server_state *s) {
     vt_map_drop(&s->dead);
     sessions_id_list_drop(a, &s->freed);
     sessions_id_list_drop(a, &s->resize_pending);
-    if (s->cfg_waiting_cap != 0) {
-        ALLOC_DROP(a, s->cfg_waiting, s->cfg_waiting_cap);
-    }
     ALLOC_DROP(a, s, 1);
 }
 

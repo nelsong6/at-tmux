@@ -109,13 +109,6 @@ struct sessions_server_state {
     // Panes whose resize waits for its timer (server_client_check_pane_resize's pending).
     struct sessions_id_list resize_pending;
     uint32_t message_next;
-    // The window that started the config (cfg_client), once one has (has_cfg_client).
-    uint32_t cfg_client;
-    // The config's files whose runs aren't done yet, and the runs waiting until they are (the window's attach).
-    uint32_t cfg_running;
-    uint64_t *cfg_waiting;
-    size_t cfg_waiting_len;
-    size_t cfg_waiting_cap;
     struct sessions_server_marked marked;
     // Whether the socket was last marked attached: -1 for not yet (update_socket).
     int8_t socket_attached;
@@ -126,7 +119,6 @@ struct sessions_server_state {
     // `listening`).
     bool awaits_starter;
     bool has_marked;
-    bool has_cfg_client;
 };
 
 struct sessions_server_state *sessions_server_state_new(struct allocator *a);
@@ -192,14 +184,6 @@ void sessions_server_tidy(struct sessions_core *core);
 
 // --- Clients (server-client.c, chunk 10) ---------------------------------------------------------
 
-// Prints to a client (server_client_print): for an attached client the message log; parse text is
-// shown as lines, else made visible. client nullptr for none.
-void sessions_client_print(struct sessions_core *core, const uint32_t *client, bool parse, str text);
-// Text made visible as server_client_print shows it unparsed (utf8_stravisx with VIS_OCTAL,
-// VIS_CSTYLE and VIS_NOSLASH, and as the Rust did, VIS_TAB and VIS_NL): UTF-8 kept, a backslash
-// alone, a tab, a newline and other controls as C escapes or octal, and a byte that isn't UTF-8 in
-// octal; appended to out.
-void sessions_client_stravis_noslash(str text, struct buf *out);
 // Every client checked and drawn, once a pass (server_client_loop).
 void sessions_server_client_loop(struct sessions_core *core);
 // A pane's resize timer fired (server_client_check_pane_resize's timer).

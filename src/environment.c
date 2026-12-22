@@ -223,7 +223,7 @@ void sessions_environment_change(struct sessions_core *core, struct sessions_env
     str after;
     bool has = sessions_environment_visible(env, name, &after);
     bool changed = had != has || (has && !str_eq(buf_str(&before), after));
-    if (core->config_finished && changed) {
+    if (!core->config_reading && changed) {
         struct sessions_event ev = {.kind = SESSIONS_EVENT_ENVIRONMENT_CHANGED};
         ev.environment_changed.has_session = which.has_session;
         ev.environment_changed.session = which.session;

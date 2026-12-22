@@ -1,5 +1,5 @@
-// The config (cfg.c): the files -f names, read when the first window comes, before it attaches;
-// their errors kept and logged once the config is done.
+// The config (cfg.c): the files -f names, read as the server starts, before anything comes to it;
+// their errors logged.
 //
 // A config file is the person's command syntax, each line read as the functions it calls; nothing in it is
 // scripted.
@@ -22,48 +22,17 @@
 
 #include <language.h>
 
-// The config is done: its errors logged, what waited for it woken (cfg_done).
-static void cfg_done(struct sessions_core *core) {
-    if (core->config_finished) {
-        return;
-    }
-    core->config_finished = true;
-    sessions_cfg_log_causes(core);
-    struct sessions_server_state *s = core->server;
-    for (size_t i = 0; i < s->cfg_waiting_len; i++) {
-        sessions_run_continue(core, s->cfg_waiting[i]);
-    }
-    s->cfg_waiting_len = 0;
-    sessions_status_prompt_load_history(core);
-}
-
-enum sessions_cmd_result sessions_cfg_wait(struct sessions_core *core, struct sessions_sink *sink) {
-    if (core->config_finished) {
-        return SESSIONS_CMD_NORMAL;
-    }
-    struct sessions_server_state *s = core->server;
-    if (s->cfg_waiting_len == s->cfg_waiting_cap) {
-        size_t cap = s->cfg_waiting_cap == 0 ? 4 : s->cfg_waiting_cap * 2;
-        s->cfg_waiting = SESSIONS_ARRAY_GROW(s->a, s->cfg_waiting, s->cfg_waiting_cap, cap);
-        s->cfg_waiting_cap = cap;
-    }
-    s->cfg_waiting[s->cfg_waiting_len++] = sink->run;
-    return SESSIONS_CMD_WAIT;
-}
-
-// A file's run is done: the config, once the last is.
+// A file's run is done: what failed in it is said.
 static enum sessions_cmd_result cfg_file_done(struct sessions_core *core, struct sessions_sink *sink, void *data) {
     (void)sink;
     (void)data;
-    if (--core->server->cfg_running == 0) {
-        cfg_done(core);
-    }
+    sessions_cfg_log_causes(core);
     return SESSIONS_CMD_NORMAL;
 }
 
-// A file's commands from its bytes (load_cfg_from_buffer), as its client's commands in a run of their own, the config
-// told when they are done. A file with an error runs nothing, the error kept as a cause.
-static void cfg_load_buffer(struct sessions_core *core, str bytes, str path, const uint32_t *client) {
+// A file's commands from its bytes (load_cfg_from_buffer), in a run of their own. A file with an error runs nothing, the
+// error kept as a cause.
+static void cfg_load_buffer(struct sessions_core *core, str bytes, str path) {
     sessions_log_debug("loading %.*s", (int)path.len, path.ptr);
     struct sessions_parse_env env = sessions_parse_core_env(core);
     struct sessions_actions actions;
@@ -80,18 +49,14 @@ static void cfg_load_buffer(struct sessions_core *core, str bytes, str path, con
     }
     // The file's functions, called in order now (one that fails ends none of the others); one that waits holds the rest
     // behind it in its run. What fails is said as the file's cause, by its name.
-    struct sessions_origin origin = {.has_client = client != nullptr,
-                                     .client = client != nullptr ? *client : 0,
-                                     .command = true,
-                                     .has_file = true};
+    struct sessions_origin origin = {.command = true, .has_file = true};
     buf_init(&origin.file, core->a);
     buf_put(&origin.file, path);
-    core->server->cfg_running++;
     sessions_run_then(core, &origin, &actions, cfg_file_done, nullptr, nullptr, false);
 }
 
 // Loads one file (load_cfg). An error, a missing file too, is kept as a cause.
-static void cfg_load(struct sessions_core *core, str path, const uint32_t *client) {
+static void cfg_load(struct sessions_core *core, str path) {
     sessions_log_debug("loading %.*s", (int)path.len, path.ptr);
     struct buf bytes;
     buf_init(&bytes, alloc_heap());
@@ -114,28 +79,18 @@ static void cfg_load(struct sessions_core *core, str path, const uint32_t *clien
         buf_drop(&cause);
         return;
     }
-    cfg_load_buffer(core, buf_str(&bytes), path, client);
+    cfg_load_buffer(core, buf_str(&bytes), path);
     buf_drop(&bytes);
 }
 
-void sessions_cfg_start(struct sessions_core *core, uint32_t client) {
-    struct sessions_server_state *s = core->server;
-    s->has_cfg_client = true;
-    s->cfg_client = client;
-    // Held until every file has started; the files are copied first: loading may change the list.
-    s->cfg_running = 1;
-    struct platform_buf_list files;
-    platform_buf_list_init(&files, alloc_heap());
-    for (size_t i = 0; i < s->cfg_files.len; i++) {
-        platform_buf_list_push(&files, buf_str(&s->cfg_files.items[i]));
+void sessions_cfg_start(struct sessions_core *core) {
+    const struct platform_buf_list *files = &core->server->cfg_files;
+    core->config_reading = true;
+    for (size_t i = 0; i < files->len; i++) {
+        cfg_load(core, buf_str(&files->items[i]));
     }
-    for (size_t i = 0; i < files.len; i++) {
-        cfg_load(core, buf_str(&files.items[i]), &s->cfg_client);
-    }
-    platform_buf_list_drop(&files);
-    if (--s->cfg_running == 0) {
-        cfg_done(core);
-    }
+    core->config_reading = false;
+    sessions_cfg_log_causes(core);
 }
 
 void sessions_cfg_add_cause(struct sessions_core *core, str cause) {

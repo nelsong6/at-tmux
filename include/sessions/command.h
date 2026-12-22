@@ -229,8 +229,6 @@ void sessions_run_say_error(struct sessions_core *core, uint32_t client, str tex
 // What the runs need from the server and restore, handed to them at start; with none, what would go there is not
 // said (a test's core).
 struct sessions_run_outlet {
-    // A command's text for a client (server_client_print): an attached client's view.
-    void (*print)(struct sessions_core *core, uint32_t client, str text);
     // A command's error for a client with no session (file_error), which then exits 1.
     void (*error)(struct sessions_core *core, uint32_t client, str text);
     // The message on an attached client's status line (status_message_set).

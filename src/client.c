@@ -166,14 +166,6 @@ bool sessions_client_name(const struct sessions_core *core, uint32_t client, str
 
 void sessions_client_cwd(const struct sessions_core *core, const uint32_t *client, const uint32_t *session,
                          struct buf *out) {
-    const struct sessions_server_state *s = core->server;
-    if (!core->config_finished && s->has_cfg_client) {
-        const struct sessions_client *cfg = sessions_core_client(core, s->cfg_client);
-        if (cfg != nullptr && cfg->has_cwd) {
-            buf_put(out, buf_str(&cfg->cwd));
-            return;
-        }
-    }
     const struct sessions_client *c = client == nullptr ? nullptr : sessions_core_client(core, *client);
     if (c != nullptr && !c->has_session && c->has_cwd) {
         buf_put(out, buf_str(&c->cwd));
@@ -918,41 +910,6 @@ void sessions_server_client_remove_pane(struct sessions_core *core, uint32_t pan
     }
 }
 
-void sessions_client_stravis_noslash(str text, struct buf *out) {
-    int flags = VT_VIS_OCTAL | VT_VIS_CSTYLE | VT_VIS_TAB | VT_VIS_NL | VT_VIS_NOSLASH;
-    vt_utf8_strvis(out, text, flags);
-}
-
-void sessions_client_print(struct sessions_core *core, const uint32_t *client, bool parse, str text) {
-    struct buf msg;
-    buf_init(&msg, core->a);
-    if (parse) {
-        size_t end = 0;
-        while (end < text.len && text.ptr[end] != 0) {
-            end++;
-        }
-        buf_put(&msg, str_slice(text, 0, end));
-    } else {
-        sessions_client_stravis_noslash(text, &msg);
-    }
-    sessions_log_debug("server_client_print: %.*s", (int)msg.len, (const char *)msg.ptr);
-    const struct sessions_client *c = client != nullptr ? sessions_core_client(core, *client) : nullptr;
-    if (c == nullptr) {
-        buf_drop(&msg);
-        return;
-    }
-    if (!c->has_session) {
-        // A command client was printed to; none is left, so this goes nowhere.
-        buf_drop(&msg);
-        return;
-    }
-    // Nothing is drawn over a tab (ix.md 4.5; kb ix-is-functions-commands-only-in-the-shell): a command's output
-    // goes to the shell that typed it. A client that shows a session typed nothing, so what it is told goes to the
-    // message log.
-    sessions_server_add_message(core, buf_str(&msg));
-    buf_drop(&msg);
-}
-
 void sessions_client_report_theme(struct sessions_core *core, uint32_t client, enum vt_theme theme) {
     struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr) {
@@ -1064,15 +1021,6 @@ void sessions_client_identify_window(struct sessions_core *core, uint32_t client
     c->flags |= SESSIONS_CLIENT_IDENTIFIED;
     sessions_client_set_name(core, client);
     sessions_log_debug("client %u is a window", client);
-}
-
-void sessions_client_start_config(struct sessions_core *core, uint32_t client) {
-    // Started once, by the first window, whichever clients came before it: an app that listens to the core is one too
-    // (requests), and starts no config, so waiting for the first client of all would be for good.
-    if (core->config_finished || core->server->has_cfg_client || sessions_core_client(core, client) == nullptr) {
-        return;
-    }
-    sessions_cfg_start(core, client);
 }
 
 void sessions_client_set_theme(struct sessions_core *core, uint32_t client, enum vt_theme theme) {

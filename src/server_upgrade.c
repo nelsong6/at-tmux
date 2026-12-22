@@ -2510,7 +2510,6 @@ STATUS static enum status upgr_sessions_restore(struct sessions_core *core, void
     if (upgr_restore_waits(core, r, err) != status_ok) {
         return status_failed;
     }
-    core->config_finished = true;
     sessions_status_prompt_load_history(core);
     return status_ok;
 }

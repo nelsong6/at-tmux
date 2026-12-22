@@ -225,7 +225,7 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
                       const struct sessions_job_callbacks *cb, uint32_t *id_out) {
     struct allocator *a = core->a;
     // TERM isn't set while the startup config is read.
-    struct sessions_environment *env = sessions_environment_for_session(core, r->session, !core->config_finished);
+    struct sessions_environment *env = sessions_environment_for_session(core, r->session, core->config_reading);
     if (r->environment != nullptr) {
         sessions_environment_copy_into(r->environment, env);
     }

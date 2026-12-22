@@ -309,12 +309,7 @@ static void server_init(struct sessions_core *core) {
     sessions_registry_listen(core->registry, (struct sessions_listener){server_option_applied, nullptr});
 }
 
-// What the runs deliver to the server.
-static void server_outlet_print(struct sessions_core *core, uint32_t client, str text) {
-    sessions_client_print(core, &client, true, text);
-}
-
-// An error for a client: a window that isn't attached yet is told it as why it ends (file_error's
+// What the runs deliver to the server: an error for a client: a window that isn't attached yet is told it as why it ends (file_error's
 // window); every client exits with 1.
 static void server_outlet_error(struct sessions_core *core, uint32_t client, str text) {
     struct sessions_client *c = sessions_core_client(core, client);
@@ -340,7 +335,6 @@ static void server_outlet_failed(struct sessions_core *core, const str *command,
 }
 
 static const struct sessions_run_outlet server_outlet = {
-    .print = server_outlet_print,
     .error = server_outlet_error,
     .status = sessions_status_message_set,
     .message = sessions_server_add_message,
@@ -434,6 +428,10 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
             (void)platform_file_write_all(w, STR("listening\n"), &err);
             platform_file_close(&w);
         }
+    }
+    if (!handed) {
+        sessions_cfg_start(core);
+        sessions_status_prompt_load_history(core);
     }
     if (handed) {
         struct sessions_log_field fields[] = {

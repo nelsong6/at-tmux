@@ -87,8 +87,8 @@ struct sessions_core {
     struct sessions_pieces *pieces;
     // The door the apps' Worlds in process post through (door.h), or nullptr until asked for.
     struct sessions_door_state *door;
-    // The config has been read (cfg_finished), set by the server.
-    bool config_finished;
+    // The startup config is being read (sessions_cfg_start).
+    bool config_reading;
     // When the core was made, in nanoseconds since the epoch.
     int64_t start_time;
 };

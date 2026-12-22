@@ -177,12 +177,8 @@ void sessions_run_say_error(struct sessions_core *core, uint32_t client, str msg
     buf_drop(&line);
 }
 
-// A person's command's error with no one to answer: the config's errors with no client, else said to the client.
-static void run_error_to(struct sessions_core *core, const struct run *run, str msg) {
-    if (run->origin.has_client && sessions_core_client(core, run->origin.client) != nullptr) {
-        sessions_run_say_error(core, run->origin.client, msg);
-        return;
-    }
+// A config line's error, said by its file and line.
+static void run_config_error(struct sessions_core *core, const struct run *run, str msg) {
     struct sessions_runs *runs = core->runs;
     struct buf line;
     buf_init(&line, core->a);
@@ -198,8 +194,8 @@ static void run_error_to(struct sessions_core *core, const struct run *run, str 
     buf_drop(&line);
 }
 
-// What a run's call says, said as it says it: to its teller; a person's command's to its client and the message log; a
-// key's, a hook's or a menu's failure as a key's is, what it prints having no reader.
+// What a run's call says, said as it says it: to its teller; a config line's failure among the config's; a key's, a
+// hook's or a menu's failure as a key's is. What one with no teller prints has no reader.
 static void run_put(void *to, enum sessions_out_kind kind, str text) {
     struct run *run = to;
     struct sessions_core *c = run->core;
@@ -213,14 +209,9 @@ static void run_put(void *to, enum sessions_out_kind kind, str text) {
         return;
     }
     if (run->origin.command) {
-        struct sessions_runs *runs = c->runs;
-        if (kind == SESSIONS_OUT_PRINT) {
-            if (runs->has_outlet && runs->outlet.print != nullptr && run->origin.has_client) {
-                runs->outlet.print(c, run->origin.client, text);
-            }
-        } else {
+        if (kind == SESSIONS_OUT_ERROR) {
             run_log_failed(c, run, text);
-            run_error_to(c, run, text);
+            run_config_error(c, run, text);
         }
         return;
     }
@@ -608,7 +599,7 @@ static enum sessions_cmd_result run_function(struct sessions_core *core, struct 
     sink->has_client = run->origin.has_client;
     sink->client = run->origin.client;
     run_fill_event_args(core, run, request);
-    if (run->origin.command && core->config_finished) {
+    if (run->origin.command && !core->config_reading) {
         struct buf noun_verb;
         buf_init(&noun_verb, core->a);
         buf_format(&noun_verb, "%s %s", entry->noun, entry->verb);
