@@ -86,19 +86,6 @@ static void picker_work(struct sessions_core *core, void *data) {
         picker_fail(c, sessions_call_not_found, STR("no such pane to open the picker over"));
         return;
     }
-    struct lang_strs args = {(str *)how->args, how->nargs};
-    struct sessions_words argv = {0};
-    if (!sessions_commands_program_for_capability(core, how->capability, &args, &argv)) {
-        struct buf why;
-        buf_init(&why, core->a);
-        buf_format(&why, "no program has the capability %.*s", (int)how->capability.len, how->capability.ptr);
-        picker_fail(c, sessions_call_failed, buf_str(&why));
-        buf_drop(&why);
-        return;
-    }
-    size_t argc = argv.count;
-    str *words = ALLOC(core->a, str, argc == 0 ? 1 : argc);
-    for (size_t i = 0; i < argc; i++) words[i] = buf_str(&argv.words[i]);
     struct buf cwd;
     buf_init(&cwd, core->a);
     uint32_t session = 0;
@@ -109,8 +96,7 @@ static void picker_work(struct sessions_core *core, void *data) {
     str dir = buf_str(&cwd);
     // Its size is of the pane, as picker open sizes it.
     struct sessions_menus_spec spec = {
-        .argv = words,
-        .argc = argc,
+        .run = how->run,
         .cwd = &dir,
         .rows = how->rows,
         .row_count = how->nrows,
@@ -126,8 +112,6 @@ static void picker_work(struct sessions_core *core, void *data) {
         // cb was taken: its drop has told the queue "gone", which the failure here outranks.
         picker_fail(c, sessions_call_failed, error_text(&err));
     }
-    ALLOC_DROP(core->a, words, argc == 0 ? 1 : argc);
-    sessions_words_drop(&argv);
     buf_drop(&cwd);
 }
 

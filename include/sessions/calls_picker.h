@@ -6,13 +6,12 @@
 
 #include "sessions/calls.h"
 
-// The picker: the program a capability names with its words (as picker open runs it), its rows, over pane, in a box
-// with no border lines when borderless (else popup-border-lines'), sized as picker open sizes it.
+// The picker: its app's run, typed (kb ix-names-concepts-not-words; the app of the world's table that takes its case
+// draws it), its rows, over pane, in a box with no border lines when borderless (else popup-border-lines'), sized as
+// picker open sizes it. The run and the rows are the caller's until it returns.
 struct sessions_call_picker {
     uint32_t pane;
-    str capability;
-    const str *args;
-    size_t nargs;
+    const struct lang_app_run *run;
     const struct lang_row *rows;
     size_t nrows;
     bool borderless;
@@ -27,7 +26,7 @@ struct sessions_call_picked {
 };
 // Opens it and waits until it closes. The wait ends as the picker goes: picked, cancelled, its pane closed (the app's
 // own stopping closes it), or the core ending, which is sessions_call_no_core. A pane that has a menu up already, or
-// a capability no program has, fails at once.
+// a run no app draws, fails at once.
 STATUS enum status sessions_call_picker(struct sessions_door_line *line, const struct sessions_call_picker *how,
                                         struct sessions_call_picked *out, struct sessions_call_error *err);
 

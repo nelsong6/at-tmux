@@ -572,10 +572,6 @@ void sessions_menu_cmd_place(str x, str y, uint32_t sx, uint32_t sy, uint32_t w,
                              uint32_t *py);
 // A popup's close flags from -E, -EE, -k and -N; -1 keeps a popup being changed as it is.
 int32_t sessions_popup_cmd_close_flags(enum lang_popup_close close, bool any_key, bool clear, bool modify);
-// The app a capability names, typed: its name, then args (sessions_call_app_start's shape). False for
-// a capability that expands to nothing.
-bool sessions_commands_program_for_capability(const struct sessions_core *core, str capability,
-                                              const struct lang_strs *args, struct sessions_words *out);
 // A border's lines from -b by the option's choices, the default with no -b; false (the sink told
 // why) for a bad one.
 bool sessions_menu_cmd_border_lines(const struct sessions_core *core, struct sessions_sink *sink, const char *option,

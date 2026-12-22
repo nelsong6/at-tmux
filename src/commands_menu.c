@@ -707,8 +707,8 @@ static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struc
 
 // --- picker open ----------------------------------------------------------------------------------
 
-bool sessions_commands_program_for_capability(const struct sessions_core *core, str capability,
-                                              const struct lang_strs *args, struct sessions_words *out) {
+static bool menu_cmd_capability_words(const struct sessions_core *core, str capability,
+                                      const struct lang_strs *args, struct sessions_words *out) {
     // The app the capability names, typed: its name, then its words (never ix.exe's path before it).
     // It may name options, as #{@fzt-automate} (cmd-display-picker.c expanded it).
     struct buf expanded;
@@ -845,7 +845,7 @@ static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, stru
         return SESSIONS_CMD_ERROR;
     }
     struct menu_cmd_picker *pk = ALLOC_ZEROED(core->a, struct menu_cmd_picker, 1);
-    if (!sessions_commands_program_for_capability(core, r->capability, &r->args, &pk->argv)) {
+    if (!menu_cmd_capability_words(core, r->capability, &r->args, &pk->argv)) {
         ALLOC_DROP(core->a, pk, 1);
         sessions_sink_failf(sink, "no program has the capability %.*s", (int)r->capability.len, r->capability.ptr);
         return SESSIONS_CMD_ERROR;
