@@ -196,6 +196,9 @@ struct sessions_registry {
     // The system session made whole, by its owner's call (entry's: its windows are the app table's); nullptr: this
     // world has none (sessions_session_system).
     STATUS enum status (*system_session)(struct sessions_core *core, struct error *err);
+    // A session has its name: just made, renamed (renamed), or read back by a build taking over. What the world
+    // gives a session by its name is set here (entry's). nullptr: this world gives none.
+    void (*session_named)(struct sessions_core *core, uint32_t session, bool renamed);
     // The system session's window named window (its @<window>-window mark) opened in it by its owner, as the system
     // session makes its windows, when it is one of the world's and isn't open: true when one was made, else false
     // (window names none of the world's, or it failed: err says why). A restore's tab of an app with one place that

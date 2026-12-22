@@ -478,6 +478,9 @@ static bool session_cmd_new_make(struct sessions_core *core, const uint32_t *ask
     if (n->has_group) {
         session_cmd_new_join(core, n, s);
     }
+    if (core->registry->session_named != nullptr) {
+        core->registry->session_named(core, s, false);
+    }
     sessions_notify_session(core, "session-created", s);
     *out = s;
     return true;
@@ -919,6 +922,9 @@ enum status sessions_session_rename(struct sessions_core *core, uint32_t session
         buf_clear(&ss->name);
         buf_put(&ss->name, buf_str(&newname));
         sessions_server_status_session(core, session);
+        if (core->registry->session_named != nullptr) {
+            core->registry->session_named(core, session, true);
+        }
         sessions_notify_session(core, "session-renamed", session);
         st = status_ok;
     }

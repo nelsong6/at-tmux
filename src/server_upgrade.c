@@ -2082,6 +2082,9 @@ STATUS static enum status upgr_restore_session(struct sessions_core *core, struc
     if (!s->has_current) {
         return upgr_fail(r, err, STR("a session has no tabs"));
     }
+    if (core->registry->session_named != nullptr) {
+        core->registry->session_named(core, session, false);
+    }
     return status_ok;
 }
 

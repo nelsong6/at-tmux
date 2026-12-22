@@ -25,8 +25,6 @@ enum sessions_event_kind {
     SESSIONS_EVENT_PANE_RESET,
     SESSIONS_EVENT_PANE_GONE,
     SESSIONS_EVENT_TAB_CLOSED,
-    SESSIONS_EVENT_SESSION_CREATED,
-    SESSIONS_EVENT_SESSION_RENAMED,
     SESSIONS_EVENT_CLIENT_LOST,
     SESSIONS_EVENT_OPTION_CHANGED,
     // options_push_changes: the core's areas react to their options (options_seams.c).
@@ -82,8 +80,6 @@ struct sessions_event {
         uint32_t pane;
         // TAB_CLOSED.
         uint32_t tab;
-        // SESSION_CREATED and SESSION_RENAMED.
-        uint32_t session;
         // CLIENT_LOST and CLIENT_REDRAWN.
         uint32_t client;
         struct {
