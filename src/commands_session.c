@@ -5,8 +5,8 @@
 // - Control mode is gone, so no session command treats a client as a control client.
 // - reorder's menu is a built-in menu whose entries call the reorder (kb ix-is-functions-commands-only-in-the-shell).
 // - A new session's environment is its -e variables alone: the world keeps no client environment
-//   (ORD-253 decision 1), so update-environment copies nothing from the client, and attach and
-//   switch update none.
+//   (ORD-253 decision 1), so nothing is copied from the client, and attach and switch update
+//   none.
 // - A new session's panes start with the terminal's defaults: the client's terminal settings
 //   aren't carried.
 // - A restore's command waits for its steps unless a hook's program runs it; with no client

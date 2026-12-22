@@ -1535,7 +1535,8 @@ static void popup_write(struct sessions_core *core, struct sessions_popup *pd,
 
 struct popup_parse_arg {
     struct vt_input_parser *ictx;
-    str bytes;
+    // What to parse; nullptr to look at what the parser waits on instead (its timer).
+    const str *bytes;
 };
 
 static void popup_parse_apply(struct popup_target *pt, const void *arg) {
@@ -1546,11 +1547,16 @@ static void popup_parse_apply(struct popup_target *pt, const void *arg) {
         .ops = &popup_target_ops,
         .self = pt,
     };
-    vt_input_parse_into(pa->ictx, &t, pa->bytes);
+    if (pa->bytes == nullptr) {
+        vt_input_timer(pa->ictx, &t);
+    } else {
+        vt_input_parse_into(pa->ictx, &t, *pa->bytes);
+    }
 }
 
-// Parses a popup's program output into its screen (input_parse_screen with the popup's target).
-static void popup_parse(struct sessions_core *core, struct sessions_popup *pd, str bytes) {
+// Parses a popup's program output into its screen (input_parse_screen with the popup's target), or with
+// no bytes runs its parser's timer.
+static void popup_parse(struct sessions_core *core, struct sessions_popup *pd, const str *bytes) {
     if (pd->ictx == nullptr) {
         return;
     }
@@ -1560,11 +1566,16 @@ static void popup_parse(struct sessions_core *core, struct sessions_popup *pd, s
     struct popup_parse_arg pa = {.ictx = ictx, .bytes = bytes};
     popup_write(core, pd, popup_parse_apply, &pa);
     pd = popup_find(core, id);
-    if (pd != nullptr) {
-        pd->ictx = ictx;
-    } else {
+    if (pd == nullptr) {
         vt_input_parser_drop(ictx);
         ALLOC_DROP(core->a, ictx, 1);
+        return;
+    }
+    pd->ictx = ictx;
+    uint64_t due;
+    if (vt_input_deadline(ictx, &due)) {
+        uint64_t now = platform_timer_ms();
+        sessions_objects_arm(core, SESSIONS_TIMER_POPUP_INPUT, (uint32_t)id, due > now ? due - now : 0);
     }
 }
 
@@ -1582,7 +1593,14 @@ void sessions_popup_program_output(struct sessions_core *core, uint64_t popup, s
     if (bytes.len == 0 || pd == nullptr) {
         return;
     }
-    popup_parse(core, pd, bytes);
+    popup_parse(core, pd, &bytes);
+}
+
+void sessions_popup_input_timer(struct sessions_core *core, uint32_t popup) {
+    struct sessions_popup *pd = popup_find(core, popup);
+    if (pd != nullptr) {
+        popup_parse(core, pd, nullptr);
+    }
 }
 
 void sessions_popup_program_ended(struct sessions_core *core, uint64_t popup, int32_t status) {

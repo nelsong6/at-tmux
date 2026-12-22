@@ -13,7 +13,7 @@
 // Where this differs from tmux:
 // - The view is drawn whole after each command; tmux rewrote only the lines it judged changed.
 // - copy-pipe* copies without running a command, and pipe* copies nothing: the world runs no
-//   shell for them (kb ordos-shells-not-trusted). copy-command is not read.
+//   shell for them (kb ordos-shells-not-trusted).
 // - A buffer prefix and a search string are taken as written, not expanded as formats.
 // - Regular expressions are PCRE2's (leftmost-first, Perl classes), where tmux used POSIX extended
 //   ones (leftmost-longest).

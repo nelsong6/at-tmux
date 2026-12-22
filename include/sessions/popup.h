@@ -140,6 +140,9 @@ enum vt_box_lines sessions_popup_lines(const struct sessions_core *core, uint32_
 
 // What a popup's program wrote: parsed into its screen (popup_job_update_cb).
 void sessions_popup_program_output(struct sessions_core *core, uint64_t popup, str bytes);
+// SESSIONS_TIMER_POPUP_INPUT fired: as sessions_input_pane_timer, for a popup's parser. n is the popup.
+#define SESSIONS_TIMER_POPUP_INPUT 28
+void sessions_popup_input_timer(struct sessions_core *core, uint32_t popup);
 // A popup's program has ended with status (an exit code, or the signal that ended it)
 // (popup_job_complete_cb): the popup closes if its flags say so.
 void sessions_popup_program_ended(struct sessions_core *core, uint64_t popup, int32_t status);

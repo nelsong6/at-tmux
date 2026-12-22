@@ -5,8 +5,7 @@
 // - `client switch -H` holds its table on every platform the world runs on: the C meant it for
 //   Windows, macOS and Linux (HAVE_DESKTOP_KEYBOARD), and its define was lost in ORD-23's move to
 //   include/, which compiled -H out.
-// - switch applies no update-environment: the world keeps no client environment (ORD-253
-//   decision 1).
+// - switch brings no environment from the client: the world keeps none (ORD-253 decision 1).
 //
 // From tmux's cmd-list-clients.c, cmd-detach-client.c, cmd-switch-client.c and
 // cmd-refresh-client.c:

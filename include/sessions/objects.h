@@ -90,7 +90,8 @@ uint64_t sessions_objects_environment_number(const struct sessions_core *core);
 #define SESSIONS_TIMER_PANE_DIED 5
 // A pane's app was asked to close a second ago (sessions_native_close_late): n is the pane.
 #define SESSIONS_TIMER_PANE_CLOSE 7
-// 6 was a resident menu's input sent at the end of the turn: a menu's input now goes typed, at once.
+// A pane's parser waits on something (sessions_input_pane_timer): n is the pane.
+#define SESSIONS_TIMER_PANE_INPUT 6
 // A tab's view offset worked out again once its cursor stopped moving (screen_write_offset_timer):
 // n is the tab. The reactor's own number for it, which the UI's timers share.
 #define SESSIONS_TIMER_TAB_OFFSET 26

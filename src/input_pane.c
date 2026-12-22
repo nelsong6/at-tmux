@@ -591,10 +591,17 @@ static void input_pane_with(struct sessions_core *core, uint32_t pane, bool to_t
 
     vt_screen_write_stop(&pt.wr.sw, &pt.wr.h);
     wp = sessions_core_pane(core, pane);
-    if (wp != nullptr) {
-        wp->input = ictx;
-    } else {
+    if (wp == nullptr) {
         sessions_input_parser_free(a, ictx);
+        return;
+    }
+    wp->input = ictx;
+    // What the parser still waits on is looked at again when it is due. One that ends sooner leaves its
+    // timer to fire on nothing.
+    uint64_t due;
+    if (vt_input_deadline(ictx, &due)) {
+        uint64_t now = platform_timer_ms();
+        sessions_objects_arm(core, SESSIONS_TIMER_PANE_INPUT, pane, due > now ? due - now : 0);
     }
 }
 
@@ -699,6 +706,11 @@ void sessions_input_pane_title(struct sessions_core *core, uint32_t pane, str ti
 void sessions_input_reset_pane(struct sessions_core *core, uint32_t pane, bool clear) {
     bool to_tty = input_pane_shows_base(core, pane);
     input_pane_with(core, pane, to_tty, &(struct input_pane_args){.job = INPUT_PANE_JOB_RESET, .clear = clear});
+}
+
+void sessions_input_pane_timer(struct sessions_core *core, uint32_t pane) {
+    bool to_tty = input_pane_shows_base(core, pane);
+    input_pane_with(core, pane, to_tty, &(struct input_pane_args){.job = INPUT_PANE_JOB_TIMER});
 }
 
 bool sessions_input_client_has_requests(const struct sessions_core *core, uint32_t client) {

@@ -9,6 +9,7 @@
 #include "sessions/objects.h"
 
 #include "sessions/core.h"
+#include "sessions/input.h"
 #include "sessions/job.h"
 #include "sessions/spawn.h"
 
@@ -68,6 +69,9 @@ void sessions_objects_timer(struct sessions_core *core, uint8_t kind, uint32_t n
         break;
     case SESSIONS_TIMER_PANE_DIED:
         sessions_spawn_pane_died(core, n);
+        break;
+    case SESSIONS_TIMER_PANE_INPUT:
+        sessions_input_pane_timer(core, n);
         break;
     case SESSIONS_TIMER_PANE_CLOSE:
         sessions_native_close_late(core, n);

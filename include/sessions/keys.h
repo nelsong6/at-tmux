@@ -65,7 +65,7 @@ struct sessions_key_press;
 struct sessions_handler {
     const char *name;
     const char *note;
-    // Search words the at menu's palette adds to its row (command-alias-tags' successor).
+    // Search words the at menu's palette adds to its row.
     const char *tags;
     // Listed in the at menu's palette as a command a person picks (the aliases were).
     bool listed;
