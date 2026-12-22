@@ -242,7 +242,7 @@ build any PC meets can read the C it replaces. What has to hold around it:
 3. **The bridge stays until every machine's world runs Rust.** A PC that was off (nelsonlaptop
    roams) installs only the newest release when it returns, so every release carries the bridge
    until each machine that runs ordos (the home PCs and the Linux work laptop; the Mac waits for
-   ATT-24) has reported a move onto a Rust build (`search logs`, at-update's install lines).
+   ATT-24) has reported a move onto a Rust build (at-update's install lines).
    Removing it is the first of the improvements, gated on those reports.
 4. **A failed move leaves the C running.** The move's rule (section 4): a client it can't carry
    fails the move and the old build carries on; at-update's install reports the failure and the
