@@ -300,6 +300,41 @@ TEST(a_restore_makes_each_tab_in_a_step_of_its_own) {
     sessions_set_snap_drop(&snap);
 }
 
+// Each split halves the newest pane, so a tab of 50 rows has no room for a sixth unless they are tiled between.
+TEST(a_tab_of_many_panes_is_tiled_as_it_is_split) {
+    struct allocator *a = alloc_heap();
+    struct sessions_set_snap snap;
+    sessions_set_snap_init(&snap, a);
+    CHECK(sessions_set_parse_snap(
+        STR(SESSIONS_SET_VERSION "\nstart\t9\npid\t2\nseen\t3\nclosed\t0\nstopped\t0\nrestoring\t0\nattached\tw\nsocket\t/x\n"
+            "window\t1\t100\t50\tw\t/w\t1\t1\tone\tSAVED\t0\t\t"
+            "\t/w\t\tbash\t\t\t/w\t\tbash\t\t\t/w\t\tbash\t\t\t/w\t\tbash\t\t"
+            "\t/w\t\tbash\t\t\t/w\t\tbash\t\t\t/w\t\tbash\t\t\t/w\t\tbash\t\t\n"),
+        &snap));
+    struct sessions_set_plan p;
+    sessions_set_plan_make(a, &snap, 1, taken_none, nullptr, nullptr, STR("restoring-1"), nullptr, 0, &p);
+    size_t splits = 0;
+    size_t since = 0;
+    str layout = STR("");
+    for (size_t i = 0; i < p.steps.len; i++) {
+        for (size_t j = 0; j < p.steps.items[i].dos.len; j++) {
+            const struct sessions_set_do *d = &p.steps.items[i].dos.items[j];
+            if (d->kind == SESSIONS_SET_DO_PANE_SPLIT) {
+                splits++;
+                since++;
+                CHECK(since <= 3);
+            } else if (d->kind == SESSIONS_SET_DO_LAYOUT) {
+                since = 0;
+                layout = buf_str(&d->text);
+            }
+        }
+    }
+    CHECK_EQ(splits, 7);
+    CHECK_STR_EQ(layout, STR("SAVED"));
+    sessions_set_plan_drop(a, &p);
+    sessions_set_snap_drop(&snap);
+}
+
 TEST(a_replaced_session_steps_aside_and_primary_stays_when_the_set_has_none) {
     struct allocator *a = alloc_heap();
     struct sessions_set_snap snap;
