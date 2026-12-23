@@ -1528,6 +1528,11 @@ static void set_take_earlier(struct sessions_core *core) {
             st->has_attached = true;
             set_copy(&st->attached, buf_str(&snap.attached));
         }
+        // The window opens anew in each build, on the session it always opens on: put on the one it showed.
+        if (st->upgraded && snap.attached.len != 0) {
+            st->has_show = true;
+            set_copy(&st->show, buf_str(&snap.attached));
+        }
     } else if (has) {
         struct sessions_set_snap old;
         sessions_set_snap_init(&old, a);
