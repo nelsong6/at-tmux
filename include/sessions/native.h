@@ -92,6 +92,8 @@ void sessions_native_hold(struct sessions_core *core, uint32_t pane, uint64_t in
 // is ended, and the pane no longer runs. Nothing for a
 // pane that isn't native; p may be out of the core's map already (a pane being freed).
 void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, bool kill);
+// Forgets what was typed to its app before it opened a channel.
+void sessions_native_typed_ahead_drop(struct allocator *a, struct sessions_pane *p);
 // A native pane's app in the one process has ended, posted to the loop by its starter: the pane's
 // program has ended with status, as a process's exit would say (remain-on-exit and all). Nothing
 // when the pane has gone, or runs another instance now (a respawn's).

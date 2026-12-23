@@ -30,14 +30,38 @@ static void native_send_out(struct sessions_core *core, struct lang_outlet *o, s
     lang_free(core->a, &lang_to_pane_desc, to);
 }
 
-// Sends a native pane's app a ToPane (taken): nothing while it has no channel.
+// Sends a native pane's app a ToPane (taken). While it runs with no channel yet, a key or a paste waits for the
+// one it opens; anything else goes: a new channel is told its size, and the mouse and the focus are of the moment.
 static void native_send(struct sessions_core *core, uint32_t pane, struct lang_to_pane *to) {
-    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p != nullptr && p->native && p->native_outlet != nullptr) {
         native_send_out(core, p->native_outlet, to);
         return;
     }
+    if (p != nullptr && p->native && p->native_running &&
+        (lang_to_pane_get_key(to) != nullptr || lang_to_pane_get_paste(to) != nullptr)) {
+        if (p->ntyped_ahead == p->typed_ahead_cap) {
+            size_t cap = p->typed_ahead_cap == 0 ? 8 : p->typed_ahead_cap * 2;
+            p->typed_ahead = p->typed_ahead_cap == 0
+                                 ? ALLOC(core->a, struct lang_to_pane *, cap)
+                                 : ALLOC_RESIZE(core->a, p->typed_ahead, p->typed_ahead_cap, cap);
+            p->typed_ahead_cap = cap;
+        }
+        p->typed_ahead[p->ntyped_ahead++] = to;
+        return;
+    }
     lang_free(core->a, &lang_to_pane_desc, to);
+}
+
+void sessions_native_typed_ahead_drop(struct allocator *a, struct sessions_pane *p) {
+    for (size_t i = 0; i < p->ntyped_ahead; i++) {
+        lang_free(a, &lang_to_pane_desc, p->typed_ahead[i]);
+    }
+    if (p->typed_ahead_cap != 0) {
+        ALLOC_DROP(a, p->typed_ahead, p->typed_ahead_cap);
+    }
+    p->typed_ahead = nullptr;
+    p->ntyped_ahead = p->typed_ahead_cap = 0;
 }
 
 // The pane lets go of its app's channel, ending it: the app's recv ends once it has read what was
@@ -282,6 +306,12 @@ static void native_opened(struct sessions_core *core, struct lang_envelope *e) {
     struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
     lang_to_pane_set_started(to, started);
     native_send_out(core, o, to);
+    // What was typed before it could listen, in order.
+    for (size_t i = 0; i < p->ntyped_ahead; i++) {
+        native_send_out(core, o, p->typed_ahead[i]);
+    }
+    p->ntyped_ahead = 0;
+    sessions_native_typed_ahead_drop(core->a, p);
 }
 
 // A pane channel's envelope (the registry's channel handler, on the loop).
@@ -417,6 +447,7 @@ void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, b
     p->native_app = false;
     // Its ids meant nothing past it: what it placed stays until the screen is cleared.
     sessions_native_images_drop(core->a, &p->native_images);
+    sessions_native_typed_ahead_drop(core->a, p);
     native_end_channel(p);
 }
 

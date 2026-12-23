@@ -111,6 +111,7 @@ void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p) {
     vt_kitty_state_drop(&p->kitty);
     sessions_native_images_drop(a, &p->native_images);
     lang_outlet_free(p->native_outlet);
+    sessions_native_typed_ahead_drop(a, p);
     vt_screen_drop(&p->base);
     if (p->held != nullptr) {
         vt_screen_drop(p->held);

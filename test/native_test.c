@@ -409,6 +409,10 @@ TEST(a_native_app_in_process_draws_its_pane_and_is_sent_input_on_its_channel) {
     struct lang_world_error werr;
     CHECK(lang_world_in_process(a, sessions_door(core), &in_pane_0, &w, &werr) == status_ok);
 
+    // Typed and pasted while the app is still starting: it waits for the channel.
+    sessions_native_key(core, 0, 'l');
+    sessions_native_paste(core, 0, STR("early"));
+
     // Its channel opened: its pane and size come back, and it is the pane's program.
     struct lang_to_pane *to = nullptr;
     struct lang_channel *ch = app_opens(core, w, &to);
@@ -421,6 +425,15 @@ TEST(a_native_app_in_process_draws_its_pane_and_is_sent_input_on_its_channel) {
     }
     lang_free(a, &lang_to_pane_desc, to);
     CHECK(sessions_core_pane(core, 0)->native_outlet != nullptr);
+    to = app_hears(ch);
+    const struct lang_key *early = to == nullptr ? nullptr : lang_to_pane_get_key(to);
+    const str *early_text = early == nullptr ? nullptr : lang_key_get_text(early);
+    CHECK(early_text != nullptr && str_eq(*early_text, STR("l")));
+    lang_free(a, &lang_to_pane_desc, to);
+    to = app_hears(ch);
+    const struct lang_paste *early_paste = to == nullptr ? nullptr : lang_to_pane_get_paste(to);
+    CHECK(early_paste != nullptr && str_eq(early_paste->text, STR("early")));
+    lang_free(a, &lang_to_pane_desc, to);
 
     // A record: its title.
     struct lang_title title = {.text = STR("building")};
