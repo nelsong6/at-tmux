@@ -1528,6 +1528,11 @@ static void set_take_earlier(struct sessions_core *core) {
             st->has_attached = true;
             set_copy(&st->attached, buf_str(&snap.attached));
         }
+        // The window opens anew in each build, on the session it always opens on: put on the one it showed.
+        if (st->upgraded && snap.attached.len != 0) {
+            st->has_show = true;
+            set_copy(&st->show, buf_str(&snap.attached));
+        }
     } else if (has) {
         struct sessions_set_snap old;
         sessions_set_snap_init(&old, a);
@@ -2295,6 +2300,12 @@ static void set_finish_tab(struct allocator *a, struct sessions_set_dos *out, st
                                                &rerun);
         d->run = set_pane_run_at(a, f, at);
         d->native = set_pane_native(f, at);
+        // Each split halves the pane before it, so the sixth finds no row left in a tab of 50: tiled, they all fit,
+        // until the saved layout places them.
+        if (p >= 3 && set_plus(p, 1) < panes) {
+            d = set_do_push(a, out, SESSIONS_SET_DO_LAYOUT, where);
+            buf_put(&d->text, STR("tiled"));
+        }
     }
     struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_LAYOUT, where);
     buf_put(&d->text, layout);
