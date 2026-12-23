@@ -6,7 +6,7 @@
 // ISC licence: see COPYING.
 #include "sessions/options.h"
 
-#include "platform.h"
+#include "platform/keys.h"
 
 // The editor a new server defaults to (compat.h, win32-platform.h). The shell is the world's
 // (world_shell.c): no option names one.

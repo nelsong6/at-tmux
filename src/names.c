@@ -12,7 +12,7 @@
 #include "sessions/objects.h"
 #include "sessions/server.h"
 
-#include "platform.h"
+#include "platform/core.h"
 
 bool sessions_names_time_left(bool has_last, uint64_t last, uint64_t now, uint64_t *left) {
     if (!has_last || now < last) {

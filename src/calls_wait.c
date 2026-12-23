@@ -6,7 +6,7 @@
 #include "sessions/door.h"
 #include "sessions/registry.h"
 
-#include "platform.h"
+#include "platform/thread.h"
 
 #include <inttypes.h>
 

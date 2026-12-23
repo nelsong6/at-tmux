@@ -9,7 +9,7 @@
 
 #include "base.h"
 #include "language.h"
-#include "platform.h"
+#include "platform/keys.h"
 
 #include "sessions/keys.h"
 #include "vt/screen_write.h"

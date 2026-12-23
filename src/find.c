@@ -24,7 +24,7 @@
 #include "sessions/session.h"
 #include "sessions/tab.h"
 
-#include "platform.h"
+#include "platform/jobs.h"
 
 // What the tab and pane special names map to (cmd_find_window_table, cmd_find_pane_table).
 static const char *const find_window_table[][2] = {

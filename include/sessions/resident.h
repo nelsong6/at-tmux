@@ -16,7 +16,6 @@
 
 #include "base.h"
 #include "language.h"
-#include "platform.h"
 
 
 struct sessions_core;

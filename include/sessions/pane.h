@@ -4,7 +4,9 @@
 
 #include "base.h"
 #include "language.h"
-#include "platform.h"
+#include "platform/keys.h"
+#include "platform/pty.h"
+#include "platform/reactor.h"
 
 #include "vt/colour.h"
 #include "vt/grid.h"

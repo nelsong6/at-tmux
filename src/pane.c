@@ -25,6 +25,7 @@
 #include "sessions/tty.h"
 #include "sessions/ui.h"
 #include "vt/utf8.h"
+#include "platform/system.h"
 
 // --- The pane as the core holds it --------------------------------------------------------------
 

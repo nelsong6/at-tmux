@@ -12,7 +12,7 @@
 #include "sessions/key_bindings.h"
 #include "sessions/registry.h"
 
-#include "platform.h"
+#include "platform/thread.h"
 
 // What the asker is told: from the C runtime's heap, as the call may outlive the asker.
 struct function_told {

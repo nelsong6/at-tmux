@@ -4,7 +4,7 @@
 #define SESSIONS_KEYS_H
 
 #include "base.h"
-#include "platform.h"
+#include "platform/keys.h"
 
 struct sessions_core;
 struct sessions_sink;

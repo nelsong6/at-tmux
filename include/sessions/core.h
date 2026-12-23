@@ -12,6 +12,7 @@
 #include "sessions/events.h"
 #include "sessions/ids.h"
 #include "vt/map.h"
+#include "platform/reactor.h"
 
 struct sessions_session;
 struct sessions_tab;

@@ -20,7 +20,8 @@
 #include "vt/map.h"
 
 #include "language.h"
-#include "platform.h"
+#include "platform/pty.h"
+#include "platform/reactor.h"
 
 struct sessions_core;
 struct sessions_environment;

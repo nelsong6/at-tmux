@@ -20,7 +20,7 @@
 #include "sessions/status.h"
 #include "sessions/tab.h"
 
-#include "platform.h"
+#include "platform/thread.h"
 
 #include <inttypes.h>
 #include <stdarg.h>

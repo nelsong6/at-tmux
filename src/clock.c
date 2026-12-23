@@ -13,6 +13,7 @@
 #include "vt/screen.h"
 #include "vt/screen_write.h"
 #include "sessions/status.h"
+#include "platform/core.h"
 
 // The large characters, five by five (window_clock_table): 0-9, :, A, P, M.
 static const uint8_t clock_table[14][5][5] = {

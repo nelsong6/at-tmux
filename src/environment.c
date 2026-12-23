@@ -10,7 +10,8 @@
 #include "sessions/server.h"
 #include "sessions/session.h"
 
-#include "platform.h"
+#include "platform/core.h"
+#include "platform/process.h"
 
 // A byte as environ_cmp folds it: _stricmp lowers ASCII on Windows; strcmp compares bytes.
 static unsigned char environment_fold(char c) {

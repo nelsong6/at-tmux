@@ -5,7 +5,7 @@
 
 #include "base.h"
 #include "language.h"
-#include "platform.h"
+#include "platform/keys.h"
 
 #include "vt/input.h"
 

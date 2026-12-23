@@ -26,7 +26,11 @@
 #include "sessions/query.h"
 #include "sessions/registry.h"
 
-#include "platform.h"
+#include "platform/core.h"
+#include "platform/file.h"
+#include "platform/jobs.h"
+#include "platform/process.h"
+#include "platform/text.h"
 
 // ---- names
 

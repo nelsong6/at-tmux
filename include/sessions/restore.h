@@ -16,7 +16,9 @@
 
 #include "base.h"
 #include "language.h"
-#include "platform.h"
+#include "platform/ipc.h"
+#include "platform/reactor.h"
+#include "platform/text.h"
 #include "save.h"
 
 #include "vt/colour.h"

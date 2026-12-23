@@ -12,7 +12,7 @@
 #include "sessions/server.h"
 #include "sessions/world_shell.h"
 
-#include "platform.h"
+#include "platform/thread.h"
 
 // What the app is told, through its queue: the text from the C runtime's heap, since the queue may outlive the asker.
 struct picker_told {

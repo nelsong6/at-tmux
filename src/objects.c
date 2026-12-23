@@ -13,7 +13,7 @@
 #include "sessions/job.h"
 #include "sessions/spawn.h"
 
-#include "platform.h"
+#include "platform/reactor.h"
 
 struct sessions_objects_state *sessions_objects_state_new(struct allocator *a) {
     struct sessions_objects_state *st = ALLOC_ZEROED(a, struct sessions_objects_state, 1);

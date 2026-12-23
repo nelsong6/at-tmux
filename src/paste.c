@@ -10,7 +10,7 @@
 #include "sessions/objects.h"
 
 #include "base/utf8.h"
-#include "platform.h"
+#include "platform/core.h"
 
 static int paste_compare(const void *key, const void *entry) {
     const str *k = key;

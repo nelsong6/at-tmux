@@ -12,6 +12,7 @@
 #include "sessions/pieces.h"
 #include "sessions/registry.h"
 #include "sessions/server.h"
+#include "platform/heap.h"
 
 // A menu channel an app opened: its World's number and its id there, the core's outlet to it, the
 // program it serves (menu_app_program), and the pane its last menu was over, plus one.

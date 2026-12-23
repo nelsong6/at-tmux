@@ -29,7 +29,11 @@
 #include "sessions/world_shell.h"
 #include "vt/utf8.h"
 
-#include "platform.h"
+#include "platform/core.h"
+#include "platform/pty.h"
+#include "platform/reactor.h"
+#include "platform/signal.h"
+#include "platform/system.h"
 
 #include <inttypes.h>
 #include <string.h>

@@ -13,7 +13,6 @@
 #include "vt/grid.h"
 #include "vt/screen.h"
 
-#include "platform.h"
 
 #include <inttypes.h>
 #include <stdatomic.h>

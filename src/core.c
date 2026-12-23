@@ -22,7 +22,8 @@
 #include "sessions/server.h"
 #include "sessions/status.h"
 
-#include "platform.h"
+#include "platform/core.h"
+#include "platform/reactor.h"
 
 static struct sessions_options *core_new_options(struct allocator *a) {
     struct sessions_options *oo = ALLOC(a, struct sessions_options, 1);

@@ -7,7 +7,8 @@
 #include "sessions/core.h"
 #include "sessions/registry.h"
 
-#include "platform.h"
+#include "platform/reactor.h"
+#include "platform/thread.h"
 
 // What the inbox holds: an envelope, or a call a line posted.
 struct door_item {

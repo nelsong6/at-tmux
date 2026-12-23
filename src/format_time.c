@@ -7,7 +7,9 @@
 #include "sessions/format_time.h"
 
 #include "base/dates.h"
-#include "platform.h"
+#include "platform/core.h"
+#include "platform/system.h"
+#include "platform/thread.h"
 
 #include <inttypes.h>
 

@@ -20,7 +20,10 @@
 #include "sessions/start.h"
 #include "sessions/world_shell.h"
 
-#include "platform.h"
+#include "platform/file.h"
+#include "platform/process.h"
+#include "platform/pty.h"
+#include "platform/reactor.h"
 
 // _PATH_DEFPATH.
 #ifdef _WIN32
