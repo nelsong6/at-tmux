@@ -184,6 +184,17 @@ static struct sessions_action seq_typed(struct sessions_core *core, const char *
 // A key whose sequence asks a question in its middle, then waits on a channel: what comes before runs, the question
 // is up with nothing held for it, its answer is the answer's own (the prompt keeps it), and the rest of the sequence
 // waits in the key's run until the channel is signalled, then goes on in order.
+TEST(a_paste_goes_on_the_line_and_not_to_the_pane) {
+    uint32_t client;
+    struct sessions_core *core = ask_world(&client);
+    CHECK(ask(core, client, "(tab rename)", "", (struct sessions_prompt_ask){0}));
+    sessions_client_paste(core, client, STR("caf\xc3\xa9 one\r\ntwo"));
+    EXPECT(sessions_status_prompt_active(core, client));
+    EXPECT_EQ(key(core, client, '\r'), 0);
+    CHECK_STR_EQ(buf_str(&ask_answers), STR("caf\xc3\xa9 one"));
+    ask_done(core);
+}
+
 TEST(a_keys_sequence_asks_in_its_middle_and_goes_on_after_its_wait) {
     uint32_t client;
     struct sessions_core *core = ask_world(&client);

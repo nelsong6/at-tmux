@@ -847,6 +847,26 @@ int sessions_status_prompt_key(struct sessions_core *core, uint32_t client, plat
     return pass_on ? 1 : 0;
 }
 
+void sessions_status_prompt_paste(struct sessions_core *core, uint32_t client, str text) {
+    const struct sessions_status_prompt *p = status_prompt_get(core, client);
+    if (p == nullptr || (p->editor.flags & (SESSIONS_PROMPT_SINGLE | SESSIONS_PROMPT_NUMERIC)) != 0) {
+        return;
+    }
+    struct vt_utf8_list typed;
+    vt_utf8_list_init(&typed, core->a);
+    sessions_prompt_paste_characters(text, &typed);
+    for (size_t i = 0; i < typed.len; i++) {
+        const struct vt_utf8_data *ud = &typed.items[i];
+        vt_utf8_char uc;
+        if (ud->size == 1) {
+            (void)sessions_status_prompt_key(core, client, ud->data[0]);
+        } else if (vt_utf8_from_data(ud, &uc)) {
+            (void)sessions_status_prompt_key(core, client, uc);
+        }
+    }
+    vt_utf8_list_drop(&typed);
+}
+
 bool sessions_status_ask(struct sessions_core *core, const struct sessions_key_press *press, str question, str initial,
                          str kind_name, struct sessions_prompt_ask how, sessions_prompt_answered *answered) {
     if (!press->has_client || sessions_core_client(core, press->client) == nullptr) {

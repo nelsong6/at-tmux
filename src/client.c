@@ -1149,6 +1149,10 @@ void sessions_client_paste(struct sessions_core *core, uint32_t client, str byte
         sessions_popup_paste(core, client, bytes);
         return;
     }
+    if (sessions_status_prompt_active(core, client)) {
+        sessions_status_prompt_paste(core, client, bytes);
+        return;
+    }
     const struct sessions_tab *t = sessions_core_tab(core, w);
     uint32_t wp;
     if (t == nullptr || !sessions_tab_active_pane(t, &wp)) {
