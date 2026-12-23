@@ -918,6 +918,12 @@ TEST(a_popups_shell_runs_in_a_floating_pane) {
         CHECK_STR_EQ(*typed, STR("q"));
     }
     lang_free(a, &lang_to_pane_desc, to);
+    // So does a paste, and not the pane under it.
+    sessions_client_paste(core, client, STR("pasted"));
+    to = app_hears(ch);
+    const struct lang_paste *paste = to == nullptr ? nullptr : lang_to_pane_get_paste(to);
+    CHECK(paste != nullptr && str_eq(paste->text, STR("pasted")));
+    lang_free(a, &lang_to_pane_desc, to);
 
     // The move waits for it: it can't carry a floating pane.
     EXPECT(sessions_job_still_running(core));
