@@ -15,7 +15,7 @@
 // Marks found again after the view moved, if a search shows them.
 static void copy_marks_again(struct sessions_copy_mode *c) {
     if (c->searchmark != nullptr && !c->timeout) {
-        sessions_copy_search_marks(c, nullptr, c->searchregex, true);
+        sessions_copy_search_marks(c, nullptr, true);
     }
 }
 

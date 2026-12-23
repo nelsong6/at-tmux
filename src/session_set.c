@@ -2646,7 +2646,7 @@ enum status sessions_restore_set_reopen(struct sessions_core *core, const uint32
     platform_buf_list_init(&f, a);
     struct sessions_save_save m = {0};
     if (!set_read(core, &m) || m.closed.len == 0) {
-        error_set(err, "no closed window to reopen");
+        error_set(err, "no closed tab to reopen");
         st = status_failed;
     } else {
         // closedAt session path position flags name layout active marks effect panes...

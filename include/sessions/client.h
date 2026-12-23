@@ -39,6 +39,9 @@ struct sessions_client_mouse {
     // The button dragging, plus one; 0 for none.
     uint32_t drag_flag;
     bool scrolling_flag;
+    // The drag selects in drag_pane, wherever the mouse goes, until the button is let go.
+    bool has_drag_pane;
+    uint32_t drag_pane;
     int32_t slider_mpos;
     uint32_t last_x;
     uint32_t last_y;
@@ -113,6 +116,8 @@ struct sessions_client {
     uint32_t click_button;
     int32_t click_where;
     uint32_t click_wp;
+    bool has_click_tab;
+    uint32_t click_tab;
     struct sessions_mouse click_event;
     bool has_session;
     bool has_last_session;

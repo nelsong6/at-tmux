@@ -363,6 +363,22 @@ static bool mouse_type_of(struct sessions_core *core, struct sessions_client *cl
     return true;
 }
 
+// The pane a drag of the client's selects in, while it is in the tab shown: the drag and its end are that pane's
+// wherever the mouse is, so a selection let go over another pane, a border or the status line is still copied.
+static bool mouse_drag_pane(const struct sessions_core *core, const struct sessions_client *cl, uint32_t w,
+                            enum mouse_type ty, uint32_t *wp) {
+    if (cl->mouse.drag_flag == 0 || !cl->mouse.has_drag_pane || ty == MOUSE_TYPE_WHEEL || ty == MOUSE_TYPE_DOUBLE ||
+        ty == MOUSE_TYPE_TRIPLE) {
+        return false;
+    }
+    const struct sessions_pane *p = sessions_core_pane(core, cl->mouse.drag_pane);
+    if (p == nullptr || p->tab != w) {
+        return false;
+    }
+    *wp = cl->mouse.drag_pane;
+    return true;
+}
+
 // The key a move is: focus follows the mouse into a pane first.
 static bool mouse_move_key(struct sessions_core *core, uint32_t s, uint32_t w, enum sessions_mouse_where wh,
                            bool has_wp, uint32_t wp, platform_key_code *key) {
@@ -425,7 +441,17 @@ platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32
     uint32_t sl_mpos = 0;
     bool has_wp = false;
     uint32_t wp = 0;
-    if (statusat != -1 && y >= (uint32_t)statusat && y < (uint32_t)statusat + statuslines) {
+    if (mouse_drag_pane(core, cl, w, ty, &wp)) {
+        uint32_t sx;
+        uint32_t sy;
+        (void)sessions_tty_window_offset(core, client, &m->ox, &m->oy, &sx, &sy);
+        wh = SESSIONS_MOUSE_PANE;
+        m->has_pane = true;
+        m->pane = wp;
+        m->has_tab = true;
+        m->tab = w;
+        has_wp = true;
+    } else if (statusat != -1 && y >= (uint32_t)statusat && y < (uint32_t)statusat + statuslines) {
         if (!mouse_status_range(core, client, s, x, y - (uint32_t)statusat, m, &wh)) {
             return PLATFORM_KEYC_UNKNOWN;
         }
@@ -484,7 +510,10 @@ platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32
     }
     if (ty == MOUSE_TYPE_DOWN || ty == MOUSE_TYPE_SECOND || ty == MOUSE_TYPE_TRIPLE) {
         bool same_wp = cl->has_click_wp == m->has_pane && (!m->has_pane || cl->click_wp == m->pane);
-        if (ty != MOUSE_TYPE_DOWN && (m->b != cl->click_button || (int32_t)wh != cl->click_where || !same_wp)) {
+        // Two tabs clicked one after the other are two clicks.
+        bool same_tab = cl->has_click_tab == m->has_tab && (!m->has_tab || cl->click_tab == m->tab);
+        if (ty != MOUSE_TYPE_DOWN &&
+            (m->b != cl->click_button || (int32_t)wh != cl->click_where || !same_wp || !same_tab)) {
             ty = MOUSE_TYPE_DOWN;
             sessions_log_debug("click sequence reset at %u,%u", x, y);
             cl->flags &= ~SESSIONS_CLIENT_TRIPLECLICK;
@@ -496,6 +525,8 @@ platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32
             cl->click_where = (int32_t)wh;
             cl->has_click_wp = m->has_pane;
             cl->click_wp = m->has_pane ? m->pane : 0;
+            cl->has_click_tab = m->has_tab;
+            cl->click_tab = m->has_tab ? m->tab : 0;
             sessions_log_debug("click timer started");
             uint64_t id = mouse_click_timer(client);
             platform_reactor_cancel_timer(core->reactor, id);
@@ -518,6 +549,7 @@ platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32
         cl->mouse.drag_update = nullptr;
         cl->mouse.drag_release = nullptr;
         cl->mouse.scrolling_flag = false;
+        cl->mouse.has_drag_pane = false;
         // End the drag with a MouseDragEnd key for the button that started it, where tmux spells
         // one; KEYC_MOUSE otherwise.
         bool ends = wh == SESSIONS_MOUSE_PANE || wh == SESSIONS_MOUSE_STATUS || wh == SESSIONS_MOUSE_STATUS_LEFT ||

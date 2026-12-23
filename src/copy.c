@@ -165,9 +165,7 @@ static struct sessions_copy_mode *copy_common(const struct sessions_core *core,
     if (p != nullptr && p->has_searchstr) {
         c->has_pane_search = true;
         buf_put(&c->pane_search, buf_str(&p->searchstr));
-        c->pane_search_regex = p->searchregex;
         c->searchtype = SESSIONS_COPY_SEARCH_UP;
-        c->searchregex = p->searchregex;
         sessions_copy_set_searchstr(c, buf_str(&p->searchstr));
     }
     c->searchall = true;
@@ -250,7 +248,6 @@ static void copy_write_back_search(const struct sessions_copy_mode *c, struct se
         buf_clear(&p->searchstr);
         buf_put(&p->searchstr, buf_str(&c->pane_search));
         p->has_searchstr = true;
-        p->searchregex = c->pane_search_regex;
     } else {
         buf_clear(&p->searchstr);
         p->has_searchstr = false;
@@ -265,7 +262,7 @@ void sessions_copy_size_changed(struct sessions_copy_mode *c) {
     sessions_copy_clear_marks(c);
     c->dirty = true;
     if (search && !c->timeout) {
-        sessions_copy_search_marks(c, nullptr, c->searchregex, false);
+        sessions_copy_search_marks(c, nullptr, false);
     }
     c->searchx = (int32_t)c->cx;
     c->searchy = (int32_t)c->cy;
@@ -458,6 +455,9 @@ void sessions_copy_take_lines(struct sessions_core *core, uint32_t pane, const s
         c->awaits_page_up = false;
         sessions_copy_pageup1(c, false);
     }
+    for (; c->awaits_up > 0; c->awaits_up--) {
+        sessions_copy_cursor_up(c, true);
+    }
     c->dirty = true;
     copy_end(core, c, false);
 }
@@ -568,6 +568,7 @@ void sessions_copy_formats_each(const struct sessions_copy_mode *c, const struct
     add(arg, STR("selection_mode"), mode);
     copy_format_field(&v, add, arg, STR("search_present"), "%d", c->searchmark != nullptr ? 1 : 0);
     copy_format_field(&v, add, arg, STR("search_timed_out"), "%d", c->timeout ? 1 : 0);
+    copy_format_field(&v, add, arg, STR("search_missed"), "%d", c->no_match ? 1 : 0);
     if (c->searchcount != -1) {
         copy_format_field(&v, add, arg, STR("search_count"), "%d", c->searchcount);
         copy_format_field(&v, add, arg, STR("search_count_partial"), "%d", c->searchmore ? 1 : 0);
@@ -625,7 +626,30 @@ void sessions_copy_drag_timer(struct sessions_core *core, uint32_t pane) {
     copy_end(core, c, false);
 }
 
-// The mouse moved to a place of the view (or off the pane, has false).
+// Where in the pane's view a drag's mouse is; off the pane, the view's nearest place.
+static bool copy_drag_at(const struct sessions_core *core, uint32_t pane, const struct sessions_mouse *m, uint32_t *x,
+                         uint32_t *y) {
+    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p == nullptr || p->sx == 0 || p->sy == 0) {
+        return false;
+    }
+    uint32_t px = m->x + m->ox;
+    uint32_t py = m->y + m->oy;
+    if (m->has_status_at && m->status_at == 0) {
+        py = py >= m->status_lines ? py - m->status_lines : 0;
+    }
+    *x = px < p->xoff ? 0 : px - p->xoff;
+    *y = py < p->yoff ? 0 : py - p->yoff;
+    if (*x >= p->sx) {
+        *x = p->sx - 1;
+    }
+    if (*y >= p->sy) {
+        *y = p->sy - 1;
+    }
+    return true;
+}
+
+// The mouse moved to a place of the view (has false: there is none).
 static void copy_drag_update_at(struct sessions_copy_mode *c, struct sessions_core *core, bool has, uint32_t x,
                                 uint32_t y) {
     sessions_copy_disarm_drag_timer(c, core);
@@ -672,6 +696,8 @@ void sessions_copy_start_drag_here(struct sessions_copy_mode *c, struct sessions
     if (cl != nullptr) {
         cl->mouse.drag_update = copy_drag_update_cb;
         cl->mouse.drag_release = copy_drag_release_cb;
+        cl->mouse.has_drag_pane = true;
+        cl->mouse.drag_pane = c->pane;
     }
     uint32_t yg = sessions_copy_hsize(c) + y - c->oy;
     if (x < c->selrx || x > c->endselrx || yg != c->selry) {
@@ -698,7 +724,7 @@ void sessions_copy_start_drag_here(struct sessions_copy_mode *c, struct sessions
         break;
     }
     c->dirty = true;
-    bool has = sessions_mouse_at(core, c->pane, m, false, &x, &y);
+    bool has = copy_drag_at(core, c->pane, m, &x, &y);
     copy_drag_update_at(c, core, has, x, y);
 }
 
@@ -727,7 +753,7 @@ void sessions_copy_drag_update(struct sessions_core *core, uint32_t client, cons
     }
     uint32_t x = 0;
     uint32_t y = 0;
-    bool has = sessions_mouse_at(core, pane, m, false, &x, &y);
+    bool has = copy_drag_at(core, pane, m, &x, &y);
     struct sessions_copy_mode *c = copy_begin(core, pane);
     if (c == nullptr) {
         return;

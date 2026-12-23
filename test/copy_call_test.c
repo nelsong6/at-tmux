@@ -97,6 +97,27 @@ TEST(an_answer_is_the_commands_one_argument) {
 }
 
 // Every command, each called with no arguments in a fresh copy mode: none faults, and each is called.
+// What is searched for is the text itself, and a search that finds nothing says so until the next command.
+TEST(a_search_takes_its_text_as_it_is_and_says_when_there_is_none) {
+    uint32_t s;
+    struct sessions_core *core = copy_world(&s);
+    CHECK(call(core, &s, &sessions_copy_cmd_cancel, nullptr, 0, 0));
+    sessions_input_parse(core, 1, STR("\r\nC:\\new(1) *x\r\nend"));
+    CHECK(sessions_pane_copy_mode_enter(core, 1, 1, false, false));
+    str text = STR("\\new(1) *x");
+    CHECK(call(core, &s, &sessions_copy_cmd_search_backward, &text, 1, 0));
+    EXPECT_EQ(mode(core)->cy, 3U);
+    EXPECT_EQ(mode(core)->cx, 2U);
+    EXPECT(!mode(core)->no_match);
+    text = STR("a.pha");
+    CHECK(call(core, &s, &sessions_copy_cmd_search_backward, &text, 1, 0));
+    EXPECT_EQ(mode(core)->cy, 3U);
+    EXPECT(mode(core)->no_match);
+    CHECK(call(core, &s, &sessions_copy_cmd_cursor_up, nullptr, 0, 0));
+    EXPECT(!mode(core)->no_match);
+    sessions_core_drop(core);
+}
+
 TEST(every_command_can_be_called) {
     static const struct sessions_copy_command *const all[] = {
         &sessions_copy_cmd_back_to_indentation,

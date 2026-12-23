@@ -290,6 +290,12 @@ static enum sessions_menu_key_result menu_mouse(struct sessions_menu_data *md, c
     bool release = sessions_mouse_release(m->b);
     bool drag = sessions_mouse_drag(m->b);
     bool wheel = sessions_mouse_wheel(m->b);
+    if (md->pressed && release && !drag) {
+        md->pressed = false;
+        if (m->x == md->press_x && m->y == md->press_y) {
+            return SESSIONS_MENU_KEEP;
+        }
+    }
     if (outside) {
         if ((md->flags & SESSIONS_MENU_STAYOPEN) == 0) {
             // A move with no button held is not a release.
@@ -673,6 +679,10 @@ bool sessions_menu_prepare(struct sessions_core *core, uint32_t client, struct s
     vt_screen_init(&md->screen, core->a, w, h, 0);
     if ((flags & SESSIONS_MENU_NOMOUSE) == 0) {
         md->screen.mode |= VT_MODE_MOUSE_ALL | VT_MODE_MOUSE_BUTTON;
+        md->pressed = c != nullptr && !sessions_mouse_release(c->mouse.last_b) &&
+                      !sessions_mouse_wheel(c->mouse.last_b);
+        md->press_x = c != nullptr ? c->mouse.last_x : 0;
+        md->press_y = c != nullptr ? c->mouse.last_y : 0;
     }
     md->screen.mode &= ~VT_MODE_CURSOR;
     md->has_screen = true;
