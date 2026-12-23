@@ -20,7 +20,7 @@
 #include "sessions/ui.h"
 #include "vt/utf8.h"
 
-#include "platform.h"
+#include "platform/core.h"
 
 // A winlink's index and tab, copied out of a session's map while it changes.
 struct session_link {

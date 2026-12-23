@@ -5,7 +5,7 @@
 
 #include "base.h"
 #include "language.h"
-#include "platform.h"
+#include "platform/process.h"
 
 #include "sessions/command.h"
 #include "sessions/draw.h"

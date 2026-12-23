@@ -25,6 +25,7 @@
 #include "sessions/restore.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
+#include "platform/system.h"
 
 #define STATUS_S(s) (int)(s).len, (s).ptr
 

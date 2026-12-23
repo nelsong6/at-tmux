@@ -11,7 +11,6 @@
 
 #include "base.h"
 #include "language.h"
-#include "platform.h"
 
 #include "vt/colour.h"
 #include "vt/grid.h"

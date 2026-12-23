@@ -31,6 +31,7 @@
 #include "vt/input_keys.h"
 #include "vt/utf8.h"
 #include "sessions/world_shell.h"
+#include "platform/core.h"
 
 // --- The popups by number -----------------------------------------------------------------------
 

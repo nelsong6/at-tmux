@@ -37,6 +37,7 @@
 #include "sessions/tty.h"
 #include "sessions/typed.h"
 #include "sessions/ui.h"
+#include "platform/core.h"
 
 // The parser's pane flags are the pane's.
 static_assert(VT_INPUT_PANE_REDRAW == SESSIONS_PANE_REDRAW);

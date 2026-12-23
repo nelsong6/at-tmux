@@ -10,7 +10,7 @@
 
 #include "vt/map.h"
 
-#include "platform.h"
+#include "platform/process.h"
 
 struct sessions_core;
 

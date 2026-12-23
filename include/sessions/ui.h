@@ -4,7 +4,7 @@
 #define SESSIONS_UI_H
 
 #include "base.h"
-#include "platform.h"
+#include "platform/keys.h"
 
 #include "sessions/client.h"
 #include "vt/grid.h"

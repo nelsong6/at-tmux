@@ -4,7 +4,8 @@
 
 #include "sessions/restore.h"
 
-#include "platform.h"
+#include "platform/core.h"
+#include "platform/file.h"
 #include "shell/run.h"
 
 void sessions_words_drop(struct sessions_words *w) {

@@ -28,7 +28,8 @@
 
 #include "base.h"
 #include "language.h"
-#include "platform.h"
+#include "platform/keys.h"
+#include "platform/reactor.h"
 #include "vt/image_sixel.h"
 #include "vt/screen_write.h"
 

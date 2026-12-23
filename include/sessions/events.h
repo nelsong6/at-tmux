@@ -5,7 +5,7 @@
 #define SESSIONS_EVENTS_H
 
 #include "base.h"
-#include "platform.h"
+#include "platform/keys.h"
 
 #include "sessions/options.h"
 

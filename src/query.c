@@ -15,7 +15,8 @@
 #include "sessions/spawn.h"
 #include "sessions/world_shell.h"
 
-#include "platform.h"
+#include "platform/pty.h"
+#include "platform/reactor.h"
 
 bool sessions_query_pane_input_state(const struct sessions_core *core, uint32_t pane, size_t *queued,
                                      uint64_t *blocked_ms) {

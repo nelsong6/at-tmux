@@ -46,6 +46,8 @@
 #include "sessions/tty.h"
 #include "sessions/ui.h"
 #include "sessions/world_shell.h"
+#include "platform/core.h"
+#include "platform/jobs.h"
 
 #include <stdckdint.h>
 

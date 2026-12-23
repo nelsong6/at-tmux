@@ -15,7 +15,7 @@
 
 #include "base.h"
 #include "language.h"
-#include "platform.h"
+#include "platform/streams.h"
 
 struct sessions_door_line;
 

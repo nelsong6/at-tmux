@@ -14,7 +14,7 @@
 #include "sessions/keys.h"
 #include "sessions/restore.h"
 
-#include "platform.h"
+#include "platform/keys.h"
 
 // One option's text as the build started it: a map entry by name.
 struct upg_start {

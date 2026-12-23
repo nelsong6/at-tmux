@@ -9,6 +9,8 @@
 
 #include "save.h"
 #include "save/save.h"
+#include "platform/core.h"
+#include "platform/system.h"
 
 // A folder of the test's own in the temp folder, made empty.
 static void set_test_dir(const char *name, struct buf *dir) {

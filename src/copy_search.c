@@ -5,6 +5,7 @@
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
 // ISC licence: see COPYING.
 #include "sessions/copy.h"
+#include "platform/core.h"
 
 // --- The search string ---------------------------------------------------------------------------
 

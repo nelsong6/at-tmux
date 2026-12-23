@@ -75,6 +75,9 @@
 #include "save.h"
 #include "save/save.h"
 #include "save/save.inc"
+#include "platform/core.h"
+#include "platform/jobs.h"
+#include "platform/system.h"
 
 #include <stdckdint.h>
 

@@ -30,6 +30,8 @@
 #include "sessions/world_shell.h"
 #include "vt/utf8.h"
 #include "vt/wire.h"
+#include "platform/core.h"
+#include "platform/jobs.h"
 
 #include <platform/ipc.h>
 #include <platform/reactor.h>

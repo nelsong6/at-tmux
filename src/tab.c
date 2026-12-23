@@ -18,7 +18,7 @@
 #include "sessions/tty.h"
 #include "vt/utf8.h"
 
-#include "platform.h"
+#include "platform/core.h"
 
 bool sessions_tab_zoomed(const struct sessions_tab *t) {
     return (t->flags & SESSIONS_TAB_ZOOMED) != 0;
