@@ -7,6 +7,7 @@
 // ISC licence: see COPYING.
 #include "sessions/sort.h"
 
+#include <base/ascii.h>
 #include "sessions/core.h"
 #include "sessions/objects.h"
 #include "sessions/paste.h"
@@ -16,43 +17,26 @@ struct sessions_sort_criteria sessions_sort_criteria(enum sessions_sort_order or
     return (struct sessions_sort_criteria){.order = order, .reversed = reversed};
 }
 
-static bool sort_equal_nocase(str a, const char *b) {
-    str bs = str_from(b);
-    if (a.len != bs.len) {
-        return false;
-    }
-    for (size_t i = 0; i < a.len; i++) {
-        char c = a.ptr[i];
-        if (c >= 'A' && c <= 'Z') {
-            c = (char)(c - 'A' + 'a');
-        }
-        if (c != bs.ptr[i]) {
-            return false;
-        }
-    }
-    return true;
-}
-
 enum sessions_sort_order sessions_sort_order_from_string(const str *order) {
     if (order == nullptr) {
         return SESSIONS_SORT_END;
     }
-    if (sort_equal_nocase(*order, "activity")) {
+    if (ascii_same_fold(*order, STR("activity"))) {
         return SESSIONS_SORT_ACTIVITY;
     }
-    if (sort_equal_nocase(*order, "creation")) {
+    if (ascii_same_fold(*order, STR("creation"))) {
         return SESSIONS_SORT_CREATION;
     }
-    if (sort_equal_nocase(*order, "index")) {
+    if (ascii_same_fold(*order, STR("index"))) {
         return SESSIONS_SORT_INDEX;
     }
-    if (sort_equal_nocase(*order, "name") || sort_equal_nocase(*order, "title")) {
+    if (ascii_same_fold(*order, STR("name")) || ascii_same_fold(*order, STR("title"))) {
         return SESSIONS_SORT_NAME;
     }
-    if (sort_equal_nocase(*order, "order")) {
+    if (ascii_same_fold(*order, STR("order"))) {
         return SESSIONS_SORT_ORDER;
     }
-    if (sort_equal_nocase(*order, "size")) {
+    if (ascii_same_fold(*order, STR("size"))) {
         return SESSIONS_SORT_SIZE;
     }
     return SESSIONS_SORT_END;

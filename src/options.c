@@ -6,6 +6,8 @@
 // ISC licence: see COPYING.
 #include "sessions/options.h"
 
+#include <base/ascii.h>
+#include <base/codec.h>
 #include "vt/colour.h"
 #include "sessions/command.h"
 #include "sessions/core.h"
@@ -539,24 +541,10 @@ static str opt_or_empty(const char *s) {
 
 // --- Defaults -------------------------------------------------------------------------------------
 
-// The digits of an index (Rust's u32 parse): an optional +, then only digits, fitting.
 static bool opt_parse_u32(str s, uint32_t *out) {
-    size_t i = 0;
-    if (s.len > 0 && s.ptr[0] == '+') {
-        i = 1;
-    }
-    if (i == s.len) {
-        return false;
-    }
     uint64_t n = 0;
-    for (; i < s.len; i++) {
-        if (s.ptr[i] < '0' || s.ptr[i] > '9') {
-            return false;
-        }
-        n = n * 10 + (uint64_t)(s.ptr[i] - '0');
-        if (n > UINT32_MAX) {
-            return false;
-        }
+    if (!decimal_parse_plus_u64(s, UINT32_MAX, &n)) {
+        return false;
     }
     *out = (uint32_t)n;
     return true;
@@ -1210,27 +1198,6 @@ STATUS static enum status opt_from_string_check(const struct sessions_option_ent
     return status_ok;
 }
 
-static bool opt_eq_ignore_case(str a, const char *b) {
-    str s = str_from(b);
-    if (a.len != s.len) {
-        return false;
-    }
-    for (size_t i = 0; i < a.len; i++) {
-        char x = a.ptr[i];
-        char y = s.ptr[i];
-        if (x >= 'A' && x <= 'Z') {
-            x = (char)(x - 'A' + 'a');
-        }
-        if (y >= 'A' && y <= 'Z') {
-            y = (char)(y - 'A' + 'a');
-        }
-        if (x != y) {
-            return false;
-        }
-    }
-    return true;
-}
-
 // A flag from text (options_from_string_flag): none toggles it; 1, on, yes and 0, off, no (any
 // case) set it.
 STATUS static enum status opt_from_string_flag(struct sessions_core *core, struct sessions_place place, str name,
@@ -1238,9 +1205,9 @@ STATUS static enum status opt_from_string_flag(struct sessions_core *core, struc
     bool flag;
     if (value == nullptr || value->len == 0) {
         flag = sessions_options_get_number(core, place, name) == 0;
-    } else if (str_eq(*value, STR("1")) || opt_eq_ignore_case(*value, "on") || opt_eq_ignore_case(*value, "yes")) {
+    } else if (str_eq(*value, STR("1")) || ascii_same_fold(*value, STR("on")) || ascii_same_fold(*value, STR("yes"))) {
         flag = true;
-    } else if (str_eq(*value, STR("0")) || opt_eq_ignore_case(*value, "off") || opt_eq_ignore_case(*value, "no")) {
+    } else if (str_eq(*value, STR("0")) || ascii_same_fold(*value, STR("off")) || ascii_same_fold(*value, STR("no"))) {
         flag = false;
     } else {
         error_set(err, "bad value: %.*s", (int)value->len, value->ptr);
@@ -1388,8 +1355,8 @@ enum status sessions_options_value_check(struct allocator *a, const struct sessi
         }
         return status_ok;
     case SESSIONS_OPTION_FLAG:
-        if (v.len == 0 || str_eq(v, STR("1")) || str_eq(v, STR("0")) || opt_eq_ignore_case(v, "on") ||
-            opt_eq_ignore_case(v, "yes") || opt_eq_ignore_case(v, "off") || opt_eq_ignore_case(v, "no")) {
+        if (v.len == 0 || str_eq(v, STR("1")) || str_eq(v, STR("0")) || ascii_same_fold(v, STR("on")) ||
+            ascii_same_fold(v, STR("yes")) || ascii_same_fold(v, STR("off")) || ascii_same_fold(v, STR("no"))) {
             return status_ok;
         }
         error_set(err, "bad value: %.*s", (int)v.len, v.ptr);
