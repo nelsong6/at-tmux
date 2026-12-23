@@ -22,6 +22,7 @@
 #include "sessions/objects.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
+#include "sessions/popup.h"
 #include "sessions/registry.h"
 #include "sessions/resize.h"
 #include "sessions/restore.h"
@@ -1141,6 +1142,15 @@ void sessions_client_paste(struct sessions_core *core, uint32_t client, str byte
     uint32_t w;
     // An empty paste is a paste still: a native pane reads it as "paste the clipboard's image" (ATC-129).
     if (c == nullptr || !client_current_tab(core, c, &w) || (c->flags & SESSIONS_CLIENT_READONLY) != 0) {
+        return;
+    }
+    if (c->overlay != nullptr) {
+        // As its keys do, it goes to what is over the pane, never to the pane under it.
+        sessions_popup_paste(core, client, bytes);
+        return;
+    }
+    if (sessions_status_prompt_active(core, client)) {
+        sessions_status_prompt_paste(core, client, bytes);
         return;
     }
     const struct sessions_tab *t = sessions_core_tab(core, w);

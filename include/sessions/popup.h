@@ -125,6 +125,8 @@ struct sessions_popup {
 bool sessions_popup_present(const struct sessions_core *core, uint32_t client);
 // The client's popup's number, false if it shows none.
 bool sessions_popup_of_client(const struct sessions_core *core, uint32_t client, uint64_t *id);
+// Text pasted on a client that shows an overlay: its popup's program gets it, any other overlay nothing.
+void sessions_popup_paste(struct sessions_core *core, uint32_t client, str text);
 // Changes the client's popup: its title, styles, lines and flags (popup_modify), each nullptr (or
 // lines VT_BOX_LINES_DEFAULT) to leave it. False if the client shows no popup.
 bool sessions_popup_modify(struct sessions_core *core, uint32_t client, const str *title, const str *style,

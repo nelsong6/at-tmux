@@ -96,6 +96,11 @@ struct sessions_pane {
     struct lang_outlet *native_outlet;
     uint64_t native_world;
     uint32_t native_channel;
+    // What was typed and pasted while its app runs with no channel yet (starting, or between two), sent once it
+    // opens one.
+    struct lang_to_pane **typed_ahead;
+    size_t ntyped_ahead;
+    size_t typed_ahead_cap;
     // Its program is an app on a thread of the one process (the registry's app starter), with no
     // pid: its instance, while native_running.
     bool native_app;

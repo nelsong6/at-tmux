@@ -161,6 +161,9 @@ void sessions_status_message_clear(struct sessions_core *core, uint32_t client);
 bool sessions_status_prompt_active(const struct sessions_core *core, uint32_t client);
 // A key to its answer line (status_prompt_key): 0 when it took it, 1 when it goes on as a key.
 int sessions_status_prompt_key(struct sessions_core *core, uint32_t client, platform_key_code key);
+// Text pasted at a client's prompt, typed on its line up to the first control character, as C-y puts back a
+// buffer. A question read by one key or by digits takes none.
+void sessions_status_prompt_paste(struct sessions_core *core, uint32_t client, str text);
 // A key to a client's overlay (overlay_key_cb): 0 taken, 1 taken and the overlay goes, else not taken.
 int sessions_overlay_key(struct sessions_core *core, uint32_t client, const struct sessions_client_key *event);
 // The key table a pane's mode reads its keys in (wme->mode->key_table), appended to out; false for none.

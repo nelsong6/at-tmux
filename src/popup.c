@@ -902,6 +902,14 @@ bool sessions_popup_of_client(const struct sessions_core *core, uint32_t client,
     return true;
 }
 
+void sessions_popup_paste(struct sessions_core *core, uint32_t client, str text) {
+    uint64_t id;
+    const struct sessions_popup *pd = sessions_popup_of_client(core, client, &id) ? popup_find(core, id) : nullptr;
+    if (pd != nullptr && pd->has_job && !pd->has_md) {
+        popup_send_paste(core, pd, text);
+    }
+}
+
 // A style's colours over a cell, parsed over the cell itself (popup_modify's style_parse).
 static void popup_modify_colours(struct vt_grid_cell *gc, str style) {
     struct vt_grid_cell base = *gc;
