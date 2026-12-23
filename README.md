@@ -138,7 +138,7 @@ Chunk 10:
 Chunk 11, the window's terminal model (the escape-code client and its terminfo, features and keys
 went with SES-1020: the window draws cells, and nothing reads a terminal's bytes):
 
-- line drawing: the VT100 line-drawing characters as UTF-8, and the border sets (`acs`)
+- the double and heavy border sets (`acs`; the VT100 line-drawing characters are ix/vt's `vt/acs.h`)
 - a client's terminal: its size, cursor, region, margins, pen and modes (`tty`), the codes,
   characters and attributes handed to the window's backend (`tty_out`), a pane's line drawn in
   runs (`tty_draw`), the screen writer's commands drawn on it (`tty_cmd`), and its life from open

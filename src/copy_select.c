@@ -7,6 +7,7 @@
 // ISC licence: see COPYING.
 #include "sessions/copy.h"
 
+#include "vt/acs.h"
 #include "vt/colour.h"
 #include "sessions/core.h"
 #include "vt/grid_reader.h"
@@ -14,7 +15,6 @@
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/paste.h"
-#include "sessions/acs.h"
 
 // Where a selection corner is against the view (WINDOW_COPY_REL_POS_*).
 enum copy_rel_pos : uint8_t {
@@ -212,7 +212,7 @@ static void copy_copy_line(const struct sessions_copy_mode *c, struct buf *out, 
         struct vt_utf8_data ud = (gc.flags & VT_GRID_FLAG_TAB) != 0 ? vt_utf8_one('\t') : gc.data;
         if (ud.size == 1 && (gc.attr & VT_ATTR_CHARSET) != 0) {
             str s;
-            if (sessions_acs_get(ud.data[0], &s) && s.len <= sizeof ud.data) {
+            if (vt_acs_get(ud.data[0], &s) && s.len <= sizeof ud.data) {
                 struct vt_utf8_data u = {0};
                 for (size_t j = 0; j < s.len; j++) {
                     u.data[j] = (uint8_t)s.ptr[j];

@@ -10,9 +10,9 @@
 // ISC licence: see COPYING.
 #include "sessions/tty.h"
 
-#include "sessions/acs.h"
 #include "sessions/client.h"
 #include "sessions/core.h"
+#include "vt/acs.h"
 #include "vt/image_placeholder.h"
 #include "sessions/input.h"
 #include "sessions/options.h"
@@ -48,7 +48,7 @@ static bool tty_out_line_drawing(const struct sessions_ttyw *w, uint8_t ch, str 
     if (tty_out_opened(w) && (w->c->flags & SESSIONS_CLIENT_UTF8) == 0) {
         return false;
     }
-    return sessions_acs_get(ch, out);
+    return vt_acs_get(ch, out);
 }
 
 // --- Drawing through a backend ------------------------------------------------------------------
