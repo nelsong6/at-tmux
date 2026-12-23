@@ -2295,6 +2295,12 @@ static void set_finish_tab(struct allocator *a, struct sessions_set_dos *out, st
                                                &rerun);
         d->run = set_pane_run_at(a, f, at);
         d->native = set_pane_native(f, at);
+        // Each split halves the pane before it, so the sixth finds no row left in a tab of 50: tiled, they all fit,
+        // until the saved layout places them.
+        if (p >= 3 && set_plus(p, 1) < panes) {
+            d = set_do_push(a, out, SESSIONS_SET_DO_LAYOUT, where);
+            buf_put(&d->text, STR("tiled"));
+        }
     }
     struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_LAYOUT, where);
     buf_put(&d->text, layout);
