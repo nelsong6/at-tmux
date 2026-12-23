@@ -283,7 +283,7 @@ static enum sessions_copy_outcome copy_cmd_toggle_position(struct sessions_copy_
 // Marks found again after the view moved, if a search shows them.
 static void copy_cmd_marks_again(struct sessions_copy_mode *c) {
     if (c->searchmark != nullptr && !c->timeout) {
-        sessions_copy_search_marks(c, nullptr, c->searchregex, true);
+        sessions_copy_search_marks(c, nullptr, true);
     }
 }
 
@@ -321,6 +321,8 @@ static enum sessions_copy_outcome copy_cmd_history_top(struct sessions_copy_mode
 
 // One jump of a kind, reversed with reverse.
 static void copy_cmd_jump_once(struct sessions_copy_mode *c, enum sessions_copy_jump kind, bool reverse) {
+    uint32_t cx = c->cx;
+    uint32_t line = sessions_copy_cursor_line(c);
     switch (kind) {
     case SESSIONS_COPY_JUMP_FORWARD:
         if (reverse) {
@@ -353,6 +355,7 @@ static void copy_cmd_jump_once(struct sessions_copy_mode *c, enum sessions_copy_
     case SESSIONS_COPY_JUMP_OFF:
         break;
     }
+    c->no_match = c->cx == cx && sessions_copy_cursor_line(c) == line;
 }
 
 static enum sessions_copy_outcome copy_cmd_jump_again(struct sessions_copy_mode *c, struct sessions_core *core,
@@ -719,6 +722,10 @@ static enum sessions_copy_outcome copy_cmd_scroll_down(struct sessions_copy_mode
                                                        const struct copy_cmd_state *cs) {
     (void)core;
     (void)cs;
+    if (c->awaits_lines && c->awaits_up > 0) {
+        c->awaits_up -= c->prefix < c->awaits_up ? c->prefix : c->awaits_up;
+        return SESSIONS_COPY_NOTHING;
+    }
     for (uint32_t i = 0; i < c->prefix; i++) {
         sessions_copy_cursor_down(c, true);
     }
@@ -732,6 +739,10 @@ static enum sessions_copy_outcome copy_cmd_scroll_up(struct sessions_copy_mode *
                                                      const struct copy_cmd_state *cs) {
     (void)core;
     (void)cs;
+    if (c->awaits_lines) {
+        c->awaits_up += c->prefix;
+        return SESSIONS_COPY_NOTHING;
+    }
     for (uint32_t i = 0; i < c->prefix; i++) {
         sessions_copy_cursor_up(c, true);
     }
@@ -850,24 +861,24 @@ static enum sessions_copy_outcome copy_cmd_goto_line(struct sessions_copy_mode *
 
 // The search again, count times, in the last search's direction or reversed.
 static void copy_cmd_search_more(struct sessions_copy_mode *c, bool reverse) {
-    bool regex = c->searchregex;
     for (uint32_t i = 0; i < c->prefix; i++) {
         switch (c->searchtype) {
         case SESSIONS_COPY_SEARCH_UP:
             if (reverse) {
-                sessions_copy_search_down(c, regex);
+                sessions_copy_search_down(c);
             } else {
-                sessions_copy_search_up(c, regex);
+                sessions_copy_search_up(c);
             }
             break;
         case SESSIONS_COPY_SEARCH_DOWN:
             if (reverse) {
-                sessions_copy_search_up(c, regex);
+                sessions_copy_search_up(c);
             } else {
-                sessions_copy_search_down(c, regex);
+                sessions_copy_search_down(c);
             }
             break;
         case SESSIONS_COPY_SEARCH_OFF:
+            c->no_match = true;
             break;
         }
     }
@@ -889,32 +900,21 @@ static enum sessions_copy_outcome copy_cmd_search_reverse(struct sessions_copy_m
     return SESSIONS_COPY_NOTHING;
 }
 
-// The four plain searches: the string from the argument, searched count times, as a regular
-// expression or as text (window_copy_expand_search_string, with no format expansion).
-static enum sessions_copy_outcome copy_cmd_plain_search(struct sessions_copy_mode *c, const struct copy_cmd_state *cs,
-                                                        bool down, bool regex) {
-    str ss;
-    if (!copy_cmd_arg(cs, 0, &ss) || ss.len == 0) {
-        return SESSIONS_COPY_NOTHING;
-    }
-    sessions_copy_set_searchstr(c, ss);
-    c->searchtype = down ? SESSIONS_COPY_SEARCH_DOWN : SESSIONS_COPY_SEARCH_UP;
-    c->searchregex = regex;
-    c->timeout = false;
-    for (uint32_t i = 0; i < c->prefix; i++) {
-        if (down) {
-            sessions_copy_search_down(c, regex);
-        } else {
-            sessions_copy_search_up(c, regex);
-        }
-    }
-    return SESSIONS_COPY_NOTHING;
-}
-
+// Back to the text of the argument, as it is (a menu's Search For a word under the mouse), count times.
 static enum sessions_copy_outcome copy_cmd_search_backward(struct sessions_copy_mode *c, struct sessions_core *core,
                                                            const struct copy_cmd_state *cs) {
     (void)core;
-    return copy_cmd_plain_search(c, cs, false, true);
+    str text;
+    if (!copy_cmd_arg(cs, 0, &text) || text.len == 0) {
+        return SESSIONS_COPY_NOTHING;
+    }
+    sessions_copy_set_searchstr(c, text);
+    c->searchtype = SESSIONS_COPY_SEARCH_UP;
+    c->timeout = false;
+    for (uint32_t i = 0; i < c->prefix; i++) {
+        sessions_copy_search_up(c);
+    }
+    return SESSIONS_COPY_NOTHING;
 }
 
 // The length of the UTF-8 character s starts with, by its first byte; 1 for a byte that starts
@@ -979,9 +979,8 @@ static enum sessions_copy_outcome copy_cmd_incremental(struct sessions_copy_mode
         return action;
     }
     c->searchtype = up ? SESSIONS_COPY_SEARCH_UP : SESSIONS_COPY_SEARCH_DOWN;
-    c->searchregex = false;
     sessions_copy_set_searchstr(c, text);
-    bool found = up ? sessions_copy_search_up(c, false) : sessions_copy_search_down(c, false);
+    bool found = up ? sessions_copy_search_up(c) : sessions_copy_search_down(c);
     if (!found) {
         sessions_copy_clear_marks(c);
         return SESSIONS_COPY_REDRAW;
@@ -1107,6 +1106,7 @@ enum sessions_copy_outcome sessions_copy_run_command(struct sessions_copy_mode *
     }
 
     // Arguments of the wrong number do nothing but what follows every command (window_copy_command's end).
+    c->no_match = false;
     enum sessions_copy_outcome action = SESSIONS_COPY_NOTHING;
     enum copy_cmd_clear clear = COPY_CLEAR_NEVER;
     if (cmd->nargs < e->min || cmd->nargs > e->max) {

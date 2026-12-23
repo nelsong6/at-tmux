@@ -32,13 +32,10 @@ struct sessions_core;
 struct sessions_mouse;
 
 // How long a search may look for its marks before giving up (WINDOW_COPY_SEARCH_TIMEOUT), and how
-// long it marks the whole history before marking only what shows (WINDOW_COPY_SEARCH_ALL_TIMEOUT),
-// in milliseconds.
+// long it marks the whole history before marking only what shows (WINDOW_COPY_SEARCH_ALL_TIMEOUT, tmux's
+// 200: a search is made at each key typed, and no key takes over 50), in milliseconds.
 #define SESSIONS_COPY_SEARCH_TIMEOUT_MS 10000
-#define SESSIONS_COPY_SEARCH_ALL_TIMEOUT_MS 200
-// The longest run of wrapped lines a regular expression is matched across
-// (WINDOW_COPY_SEARCH_MAX_LINE).
-#define SESSIONS_COPY_SEARCH_MAX_LINE 2000
+#define SESSIONS_COPY_SEARCH_ALL_TIMEOUT_MS 20
 // How often a drag held at the top or bottom edge scrolls (WINDOW_COPY_DRAG_REPEAT_TIME), in ms.
 #define SESSIONS_COPY_DRAG_REPEAT_MS 50
 
@@ -110,9 +107,10 @@ struct sessions_copy_mode {
     struct vt_screen backing;
 
     // The lines its pane's app keeps were asked for as the mode started, and haven't come; and a page up
-    // was, which waits for them.
+    // or lines up were (the wheel's), which wait for them.
     bool awaits_lines;
     bool awaits_page_up;
+    uint32_t awaits_up;
     uint32_t oy;
 
     uint32_t selx;
@@ -153,7 +151,6 @@ struct sessions_copy_mode {
     enum sessions_copy_search_type searchtype;
     // The last search went down.
     bool searchdirection;
-    bool searchregex;
     bool has_searchstr;
     struct buf searchstr;
     // Each cell of the shown screen's match number, 0 for none (searchmark), nsearchmark of them;
@@ -169,6 +166,8 @@ struct sessions_copy_mode {
     uint8_t searchgen;
     // A search took too long, so marks stay off until the next search command.
     bool timeout;
+    // The last command looked for something that isn't there: the position says so.
+    bool no_match;
 
     enum sessions_copy_jump jumptype;
     bool has_jumpchar;
@@ -177,11 +176,10 @@ struct sessions_copy_mode {
     // The options the commands read, as they are when a command starts.
     enum sessions_mode_keys keys;
     bool wrap_search;
-    // The pane's search string and kind (wp->searchstr, wp->searchregex), which a search sets and
-    // the next copy mode starts from; written back to the pane after each command.
+    // The pane's search string (wp->searchstr), which a search sets and the next copy mode starts from; written back
+    // to the pane after each command.
     bool has_pane_search;
     struct buf pane_search;
-    bool pane_search_regex;
 
     // Something changed what shows; drawn before the command returns.
     bool dirty;
@@ -376,10 +374,9 @@ bool sessions_copy_get_selection(const struct sessions_copy_mode *c, struct buf 
 void sessions_copy_copy_selection(const struct sessions_copy_mode *c, struct sessions_core *core);
 
 // Searching (window-copy.c's search functions).
-bool sessions_copy_search_up(struct sessions_copy_mode *c, bool regex);
-bool sessions_copy_search_down(struct sessions_copy_mode *c, bool regex);
-bool sessions_copy_search_marks(struct sessions_copy_mode *c, const struct vt_grid *ssp, bool regex,
-                                bool visible_only);
+bool sessions_copy_search_up(struct sessions_copy_mode *c);
+bool sessions_copy_search_down(struct sessions_copy_mode *c);
+bool sessions_copy_search_marks(struct sessions_copy_mode *c, const struct vt_grid *ssp, bool visible_only);
 void sessions_copy_clear_marks(struct sessions_copy_mode *c);
 // The index in searchmark of a position of backing, if it is on the view.
 bool sessions_copy_search_mark_at(const struct sessions_copy_mode *c, uint32_t px, uint32_t py, size_t *at);
@@ -419,8 +416,5 @@ void sessions_copy_disarm_drag_timer(struct sessions_copy_mode *c, struct sessio
 void sessions_copy_start_drag_here(struct sessions_copy_mode *c, struct sessions_core *core, const uint32_t *client,
                                    const struct sessions_mouse *m);
 void sessions_copy_redraw_selection(struct sessions_copy_mode *c, uint32_t old_y);
-// Cells first to last of line py as text, appended to out (window_copy_stringify).
-void sessions_copy_stringify(const struct vt_grid *gd, uint32_t py, uint32_t first, uint32_t last,
-                             struct buf *out);
 
 #endif

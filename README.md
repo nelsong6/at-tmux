@@ -165,7 +165,7 @@ Chunk 13, copy mode:
 - its drawing: the view, the search marks, the mark and the position indicator (`copy_draw`)
 - moving the cursor by character, word, line, page, paragraph, jump and prompt (`copy_cursor`)
 - the selection, copied to a paste buffer and the clipboard (`copy_select`)
-- searching as text or a regular expression through ix/pcre2-world, and marking every match
+- searching for text, and marking every match
   (`copy_search`)
 - its commands, each called directly by the key, mouse, menu entry or answer that holds it (`copy_commands`)
 

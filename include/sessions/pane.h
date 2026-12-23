@@ -174,7 +174,6 @@ struct sessions_pane {
     bool has_pid;
     bool has_dead_time;
     bool has_searchstr;
-    bool searchregex;
     bool has_border_cell;
 };
 
