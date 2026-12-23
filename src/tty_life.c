@@ -51,6 +51,7 @@ void sessions_tty_start_tty(struct sessions_core *core, uint32_t client) {
     c->mouse.drag_flag = 0;
     c->mouse.drag_update = nullptr;
     c->mouse.drag_release = nullptr;
+    c->mouse.has_drag_pane = false;
     c->tty->flags |= SESSIONS_TTYF_STARTED;
     sessions_tty_invalidate(core, client);
     struct sessions_ttyw w;

@@ -123,6 +123,11 @@ struct sessions_menu_data {
     struct sessions_menu menu;
     // The line the cursor is on, -1 for none.
     int32_t choice;
+    // Where the button that opened it was pressed, until it is let go: let go there, it was a click, and
+    // the menu stays for the next one.
+    bool pressed;
+    uint32_t press_x;
+    uint32_t press_y;
     sessions_menu_choice *cb;
     void *cb_data;
     sessions_menu_choice_drop *cb_drop;
