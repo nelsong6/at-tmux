@@ -322,6 +322,7 @@ static void native_opened(struct sessions_core *core, struct lang_envelope *e) {
         return;
     }
     native_end_channel(p);
+    p->base.mode &= ~VT_ALL_MOUSE_MODES; // which mouse events it takes is its own to say, not the app's before it
     // Another app's now, which nobody has asked. What ends next ends the pane as he wanted, until he types.
     p->close_asked = p->close_late = false;
     p->native_outlet = o;
