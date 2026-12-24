@@ -189,8 +189,7 @@ void sessions_held_late(struct sessions_core *core) {
     if (h->on || h->len == 0) {
         return;
     }
-    sessions_log_debug("upgrade: %zu keys and clicks of a move had no window in %u s: dropped", h->len - h->given,
-                       HELD_WAITS_MS / 1000U);
+    sessions_log_debug("upgrade: what was typed in a move had no window in %u s: dropped", HELD_WAITS_MS / 1000U);
     held_clear(core->a, h);
 }
 
@@ -211,8 +210,9 @@ void sessions_held_last(struct sessions_core *core, struct buf *w) {
                                (r->front.has_pane ? HELD_PANE : 0) | (r->front.over ? HELD_OVER : 0));
         vt_wire_put_u32(w, r->front.pane);
         vt_wire_put_u32(w, r->foreground);
-        vt_wire_put_u32(w, (uint32_t)r->key);
-        vt_wire_put_u32(w, (uint32_t)(r->key >> 32));
+        const uint64_t key = r->key;
+        vt_wire_put_u32(w, (uint32_t)key);
+        vt_wire_put_u32(w, (uint32_t)(key >> 32U));
         vt_wire_put_data(w, buf_str(&r->record));
     }
     held_clear(core->a, h);
@@ -234,8 +234,9 @@ void sessions_held_carried(struct sessions_core *core, str said, bool before) {
                                          .front = {.has_pane = (flags & HELD_PANE) != 0, .over = (flags & HELD_OVER) != 0}};
         r.front.pane = vt_wire_get_u32(&w);
         r.foreground = vt_wire_get_u32(&w);
-        r.key = vt_wire_get_u32(&w);
-        r.key |= (platform_key_code)vt_wire_get_u32(&w) << 32;
+        const uint64_t low = vt_wire_get_u32(&w);
+        const uint64_t high = vt_wire_get_u32(&w);
+        r.key = low | (high << 32U);
         const str record = vt_wire_get_data(&w);
         if (w.error) {
             break; // the other build died as it said it
