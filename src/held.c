@@ -128,13 +128,14 @@ static void held_act(struct sessions_core *core, const struct sessions_held_reco
                      struct held_follow *f) {
     const struct sessions_held_front now = has_client ? held_front(core, client) : (struct sessions_held_front){0};
     const struct sessions_held_front meant = f->on && held_same(&r->front, &f->from) ? f->to : r->front;
+    const struct sessions_pane *pane = meant.has_pane ? sessions_core_pane(core, meant.pane) : nullptr;
     if (r->desktop) {
         sessions_key_bindings_desktop_pressed(core, r->key, r->has_foreground, r->foreground);
     } else if (core->registry->held_input == nullptr) {
         return;
     } else if (held_same(&meant, &now)) {
         core->registry->held_input(core, client, buf_str(&r->record), nullptr);
-    } else if (!meant.over && meant.has_pane && sessions_core_pane(core, meant.pane) != nullptr) {
+    } else if (!meant.over && pane != nullptr && pane->nmodes == 0) { // a mode over it since isn't what he typed at
         core->registry->held_input(core, client, buf_str(&r->record), &meant.pane);
     }
     const struct sessions_held_front after = has_client ? held_front(core, client) : now;

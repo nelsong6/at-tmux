@@ -310,6 +310,7 @@ TEST(what_is_typed_in_a_move_goes_where_it_was_typed) {
     sessions_held_keep(core, window, STR("q"));
     CHECK(sessions_pane_copy_mode_enter(core, 0, 0, false, false));
     sessions_held_end(core);
+    EXPECT(str_find(buf_str(&held_given), STR("q")) == held_given.len); // nor would a paste be
     // It is sent what copy mode asked it meanwhile, its lines, and no key.
     EXPECT_EQ(lang_outlet_queued(p->native_outlet), 1U);
     struct lang_to_pane *to = app_hears(app.channel);
