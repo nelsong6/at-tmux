@@ -1233,8 +1233,8 @@ static void fields_pane_current_command(const struct sessions_format_tree *ft, s
         buf_clear(&cmd);
     }
     if (cmd.len == 0) {
-        // The pane's app, by its name (a typed run's by its case), else its shell.
-        sessions_pane_program(p, &cmd);
+        // The pane's app, by its name, else its shell.
+        sessions_pane_app(ft->core, p, &cmd);
     }
     fields_text(v, STR(""));
     sessions_names_parse(buf_str(&cmd), &v->text);
