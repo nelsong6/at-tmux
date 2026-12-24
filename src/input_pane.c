@@ -715,6 +715,7 @@ void sessions_input_pane_folder(struct sessions_core *core, uint32_t pane, str f
     }
     vt_screen_set_path(&wp->base, folder);
     sessions_restore_set_changed(core);
+    sessions_server_redraw_window_borders(core, wp->tab);
     sessions_server_status_window(core, wp->tab);
 }
 
