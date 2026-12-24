@@ -577,6 +577,7 @@ struct pane_call {
     uint32_t pane;
     const struct lang_program *program;
     const struct lang_app_run *run;
+    const uint32_t *umask;
     bool native;
 };
 
@@ -613,6 +614,20 @@ enum status sessions_call_pane_respawn(struct sessions_door_line *line, uint32_t
                                        struct sessions_call_error *err) {
     struct pane_call c = {.pane = pane, .program = program, .native = native};
     return calls_run(line, pane_respawn_work, &c, err);
+}
+
+static void pane_exec_work(struct sessions_core *core, void *data) {
+    struct pane_call *c = data;
+    struct error why;
+    if (pane_here(core, c) && sessions_pane_exec(core, c->pane, c->program, c->umask, &why) != status_ok) {
+        calls_fail(&c->done, sessions_call_failed, error_text(&why));
+    }
+}
+
+enum status sessions_call_pane_exec(struct sessions_door_line *line, uint32_t pane, const struct lang_program *program,
+                                    const uint32_t *umask, struct sessions_call_error *err) {
+    struct pane_call c = {.pane = pane, .program = program, .umask = umask};
+    return calls_run(line, pane_exec_work, &c, err);
 }
 
 static void pane_run_work(struct sessions_core *core, void *data) {

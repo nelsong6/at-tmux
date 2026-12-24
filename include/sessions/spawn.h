@@ -45,6 +45,7 @@ struct sessions_spawn_context {
     const struct sessions_environment *environment;
     int32_t idx;
     const str *cwd;
+    const uint32_t *umask; // of the shell the program was typed in; nullptr: ix's own
     // SESSIONS_SPAWN_*.
     uint32_t flags;
 };
@@ -75,10 +76,11 @@ STATUS enum status sessions_spawn_keep_alive_window(struct sessions_core *core, 
 // Starts a pane's app in native pane pane, typed (kb ix-names-concepts-not-words): words are the app's name, then
 // its own words, as sessions_call_app_start's; none is the world's shell. Words that name no app of the world's are
 // refused, unless line says they are a line a person gave (SESSIONS_SPAWN_LINE): they then run in the world's shell,
-// shell -c <line>, which *shell_line says (the pane holds those words then). In folder cwd with env; failed with why.
+// shell -c <line>, which *shell_line says (the pane holds those words then). In folder cwd with env and
+// umask (nullptr: ix's own); failed with why.
 STATUS enum status sessions_spawn_app_start(struct sessions_core *core, uint32_t pane, const str *words, size_t count,
                                             bool line, str cwd, const struct platform_env_var *env, size_t env_count,
-                                            bool *shell_line, struct error *err);
+                                            const uint32_t *umask, bool *shell_line, struct error *err);
 // The folder a program starts in, appended to out: its own (nullptr: "."), else home, else the root
 // on Unix (as Unix's chdir fallbacks, and Windows' GetFileAttributes check).
 void sessions_spawn_start_folder(const str *cwd, struct buf *out);

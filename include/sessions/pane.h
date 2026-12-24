@@ -363,6 +363,9 @@ void sessions_pane_type(struct sessions_core *core, const uint32_t *client, uint
 // those, natively or on a terminal. Failed with why.
 STATUS enum status sessions_pane_respawn(struct sessions_core *core, const uint32_t *client, uint32_t pane,
                                          const struct lang_program *program, bool native, struct error *err);
+// The same as a shell's exec asks it: program natively, with the shell's umask (nullptr: it has set none).
+STATUS enum status sessions_pane_exec(struct sessions_core *core, uint32_t pane, const struct lang_program *program,
+                                      const uint32_t *umask, struct error *err);
 // Its program ended and run started there typed (an AppRun: its app found by run's case), natively, in its own
 // folder; it holds run from then on. Failed with why.
 STATUS enum status sessions_pane_respawn_run(struct sessions_core *core, uint32_t pane, const struct lang_app_run *run,

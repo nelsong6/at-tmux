@@ -102,7 +102,7 @@ static void spawn_join(const str *words, size_t count, struct buf *out) {
 
 enum status sessions_spawn_app_start(struct sessions_core *core, uint32_t pane, const str *words, size_t count,
                                      bool line, str cwd, const struct platform_env_var *env, size_t env_count,
-                                     bool *shell_line, struct error *err) {
+                                     const uint32_t *umask, bool *shell_line, struct error *err) {
     *shell_line = false;
     struct sessions_app_starting how = {
         .app = count == 0 ? STR(SESSIONS_SHELL_ROLE) : words[0],
@@ -112,6 +112,7 @@ enum status sessions_spawn_app_start(struct sessions_core *core, uint32_t pane, 
         .cwd = cwd,
         .env_count = env_count,
         .env = env,
+        .umask = umask,
     };
     bool known;
     if (sessions_native_start_app(core, &how, &known, err) == status_ok) {
@@ -249,8 +250,8 @@ static bool spawn_cwd(struct sessions_core *core, const struct sessions_spawn_co
 // pane always holds an app of the world's, drawing on its channel with no terminal (kb
 // c-world-native-panes-now); false with why into cause. line: the words are a line a person gave
 // (SESSIONS_SPAWN_LINE).
-static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sessions_environment *child, bool line,
-                        struct buf *cause) {
+static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sessions_environment *child,
+                        const uint32_t *umask, bool line, struct buf *cause) {
     struct allocator *a = core->a;
     struct sessions_pane *wp = sessions_core_pane(core, new_wp);
     struct buf folder;
@@ -278,12 +279,13 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
                                             .pane = new_wp,
                                             .cwd = buf_str(&folder),
                                             .env_count = env_count,
-                                            .env = env};
+                                            .env = env,
+                                            .umask = umask};
         bool known;
         ok = sessions_native_start_app(core, &how, &known, &err) == status_ok;
     } else {
-        ok = sessions_spawn_app_start(core, new_wp, words, count, line, buf_str(&folder), env, env_count, &shell_line,
-                                      &err) == status_ok;
+        ok = sessions_spawn_app_start(core, new_wp, words, count, line, buf_str(&folder), env, env_count, umask,
+                                      &shell_line, &err) == status_ok;
     }
     if (!ok) {
         struct buf program;
@@ -462,8 +464,8 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
     buf_init(&cause, a);
     for (;;) {
         buf_clear(&cause);
-        if (spawn_start(core, new_wp, child, (sc->flags & (SESSIONS_SPAWN_LINE | SESSIONS_SPAWN_SHELLFALLBACK)) != 0,
-                        &cause)) {
+        if (spawn_start(core, new_wp, child, sc->umask,
+                        (sc->flags & (SESSIONS_SPAWN_LINE | SESSIONS_SPAWN_SHELLFALLBACK)) != 0, &cause)) {
             sessions_environment_free(a, child);
             buf_drop(&cause);
             spawn_complete(core, sc, t, new_wp);

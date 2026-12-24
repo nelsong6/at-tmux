@@ -122,6 +122,10 @@ STATUS enum status sessions_call_pane_split(struct sessions_door_line *line, con
 STATUS enum status sessions_call_pane_respawn(struct sessions_door_line *line, uint32_t pane,
                                               const struct lang_program *program, bool native,
                                               struct sessions_call_error *err);
+// The same as a shell's exec asks it: program starts natively, with the shell's umask (nullptr: it has set none).
+STATUS enum status sessions_call_pane_exec(struct sessions_door_line *line, uint32_t pane,
+                                           const struct lang_program *program, const uint32_t *umask,
+                                           struct sessions_call_error *err);
 // What runs in the pane ends, and run starts there typed (an AppRun, which the app of the world's taking its case runs,
 // handed its values; kb ix-names-concepts-not-words), natively: the pane holds run from then on, so a relaunch, a
 // move and the session set bring it back typed. run is borrowed for the call.

@@ -534,6 +534,8 @@ struct fake_starter {
     uint32_t pane;
     size_t count;
     struct buf arg;
+    uint32_t umask;
+    bool has_umask;
     uint64_t stopped;
 };
 
@@ -551,6 +553,8 @@ static enum sessions_app_start fake_start(struct sessions_core *core, void *ctx,
     f->starts++;
     f->pane = how->pane;
     f->count = how->count;
+    f->has_umask = how->umask != nullptr;
+    f->umask = how->umask != nullptr ? *how->umask : 0;
     buf_clear(&f->arg);
     if (how->count > 0) {
         buf_put(&f->arg, how->args[0]);
@@ -1126,6 +1130,13 @@ TEST(a_native_pane_runs_a_world_app_in_process) {
     CHECK(f.starts == 3 && p->native_running && p->native_instance == 3);
     app_ends(core, line, pane, 2, 0);
     CHECK(sessions_core_pane(core, pane)->native_running);
+
+    // One a shell gives its pane to has the shell's umask, so what it makes is no more open than the person asked.
+    CHECK(!f.has_umask);
+    struct lang_program program = {.argv = {.items = words, .len = 2}};
+    const uint32_t umask = 077;
+    CHECK(sessions_pane_exec(core, pane, &program, &umask, &err) == status_ok);
+    CHECK(f.starts == 4 && f.has_umask && f.umask == 077);
 
     // One that won't start fails the spawn, saying why (a role it doesn't know is refused:
     // words_that_arent_a_world_app_get_no_native_pane).
