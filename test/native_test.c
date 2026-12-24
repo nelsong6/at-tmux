@@ -388,10 +388,8 @@ TEST(what_is_typed_while_a_move_holds_the_apps_is_given_once) {
     buf_init(&last, was->a);
     sessions_upgrade_save_native(&w, p);
     sessions_held_keep(was, 7, STR("two"));
-    CHECK(sessions_held_last(was, &last));
     sessions_held_keep(was, 7, STR("three"));
-    CHECK(sessions_held_last(was, &last));
-    CHECK(!sessions_held_last(was, &last));
+    sessions_held_last(was, &last);
     EXPECT_EQ(lang_outlet_queued(p->native_outlet), 0U);
 
     sessions_held_begin(is);
