@@ -183,10 +183,9 @@ static void spawn_set_words(struct sessions_pane *wp, const str *argv, size_t ar
     wp->nwords = argc;
 }
 
-// Why a program couldn't start (spawn_win32_error, fork failed).
+// Why a program couldn't start, by its name.
 static void spawn_start_error(str program, const struct error *e, struct buf *out) {
     str text = error_text(e);
-#ifdef _WIN32
     while (text.len != 0) {
         char c = text.ptr[text.len - 1];
         if (c != ' ' && c != '\r' && c != '\n' && c != '.') {
@@ -195,10 +194,6 @@ static void spawn_start_error(str program, const struct error *e, struct buf *ou
         text = str_slice(text, 0, text.len - 1);
     }
     buf_format(out, "can't start %.*s: %.*s", (int)program.len, program.ptr, (int)text.len, text.ptr);
-#else
-    (void)program;
-    buf_format(out, "fork failed: %.*s", (int)text.len, text.ptr);
-#endif
 }
 
 // spawn_pane's `complete:`: the pane's program runs (or none, for an empty pane); a new pane is
