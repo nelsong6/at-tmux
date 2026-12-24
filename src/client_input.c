@@ -222,6 +222,23 @@ static platform_key_code input_forward(struct sessions_core *core, uint32_t clie
     return key;
 }
 
+void sessions_client_key_at(struct sessions_core *core, uint32_t client, uint32_t pane, platform_key_code key) {
+    const struct sessions_client *c = sessions_core_client(core, client);
+    if (c == nullptr || !c->has_session || sessions_client_has(c, SESSIONS_CLIENT_READONLY)) {
+        return;
+    }
+    const platform_key_code mask = PLATFORM_KEYC_MASK_KEY | PLATFORM_KEYC_MASK_MODIFIERS;
+    const platform_key_code bare = key & mask;
+    const platform_key_code prefix = (platform_key_code)input_session_number(core, c->session, "prefix");
+    const platform_key_code prefix2 = (platform_key_code)input_session_number(core, c->session, "prefix2");
+    if (bare == (prefix & mask) || bare == (prefix2 & mask) ||
+        sessions_key_bindings_get(core, STR("root"), bare) != nullptr ||
+        sessions_key_bindings_get(core, buf_str(&c->key_table), bare) != nullptr) {
+        return;
+    }
+    (void)sessions_pane_key(core, pane, &client, nullptr, nullptr, key, nullptr);
+}
+
 // A paste's bytes go to the pane whole (paste_key).
 static platform_key_code input_paste(struct sessions_core *core, uint32_t client, const uint32_t *pane,
                                      const struct sessions_client_key *event) {

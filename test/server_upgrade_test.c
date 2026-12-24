@@ -1,10 +1,16 @@
-// server-upgrade.c's records: a pane's screen comes through a move as it was.
+// server-upgrade.c's records: a pane's screen comes through a move as it was. And what the person types while a move holds
+// the apps (held.h).
 #include <test_harness.h>
 
 #include "command_world.h"
 #include "sessions/client.h"
 #include "sessions/commands.h"
+#include "sessions/door.h"
 #include "sessions/environment.h"
+#include "sessions/held.h"
+#include "sessions/native.h"
+#include "sessions/session.h"
+#include "sessions/ui.h"
 #include "vt/screen.h"
 #include "sessions/key_bindings.h"
 #include "sessions/keys.h"
@@ -68,6 +74,238 @@ TEST(screens_round_trip) {
     vt_screen_drop(&back);
     vt_screen_drop(&s);
     buf_drop(&w);
+}
+
+// --- What is typed meanwhile ---------------------------------------------------------------------
+
+// The app's next record from the core, already sent (none waits): nullptr once the channel ended.
+static struct lang_to_pane *app_hears(struct lang_channel *ch) {
+    void *got = nullptr;
+    return lang_channel_recv(ch, &got) ? got : nullptr;
+}
+
+// The app's channel, opened and run through the door: the core's first answer is taken.
+static struct lang_channel *app_opens(struct sessions_core *core, struct lang_world *w, struct lang_to_pane **answer) {
+    struct lang_channel *ch = nullptr;
+    struct lang_world_error werr;
+    EXPECT(lang_world_channel(w, lang_channel_pane, &ch, &werr) == status_ok);
+    sessions_door_run(core);
+    *answer = app_hears(ch);
+    return ch;
+}
+
+static const struct lang_app_caller in_pane_0 = {.has_pane = true, .pane = 0};
+
+// An app in pane 0 of core: its World, and its channel once the core answered PaneStarted.
+struct app {
+    struct lang_world *world;
+    struct lang_channel *channel;
+};
+
+static void app_start(struct sessions_core *core, struct app *app) {
+    struct lang_world_error werr;
+    CHECK(lang_world_in_process(core->a, sessions_door(core), &in_pane_0, &app->world, &werr) == status_ok);
+    struct lang_to_pane *to = nullptr;
+    app->channel = app_opens(core, app->world, &to);
+    CHECK(to != nullptr && lang_to_pane_get_started(to) != nullptr);
+    lang_free(core->a, &lang_to_pane_desc, to);
+}
+
+static void app_drop(struct sessions_core *core, struct app *app) {
+    lang_channel_free(app->channel);
+    sessions_door_run(core);
+    lang_world_free(app->world);
+}
+
+// Whoever's: those that were sent it so far, forgotten.
+static void app_heard(struct sessions_core *core, const struct app *app) {
+    while (lang_outlet_queued(sessions_core_pane(core, 0)->native_outlet) != 0) {
+        lang_free(core->a, &lang_to_pane_desc, app_hears(app->channel));
+    }
+}
+
+// A core with session s, its tab w and pane 0 (40x24), native and running its app.
+static struct sessions_core *native_world(void) {
+    struct sessions_core *core = world_core();
+    uint32_t s = world_session(core, 0, "s", 0);
+    world_tab(core, s, 0, 0, "w", 0, 1);
+    struct sessions_pane *p = sessions_core_pane(core, 0);
+    p->native = true;
+    p->native_running = true;
+    p->native_app = true;
+    return core;
+}
+
+static struct buf held_given;
+
+// The window's record, a key's text here, acted on as the window's link does.
+static void held_types(struct sessions_core *core, uint32_t client, str record, const uint32_t *pane) {
+    buf_format(&held_given, "%.*s ", (int)record.len, record.ptr);
+    if (pane != nullptr) {
+        sessions_client_key_at(core, client, *pane, (platform_key_code)record.ptr[0]);
+    } else {
+        sessions_client_fire_key(core, client, (platform_key_code)record.ptr[0], record);
+    }
+}
+
+// A window on session s.
+static uint32_t held_opens(struct sessions_core *core, bool looks) {
+    uint32_t client = sessions_client_create(core, nullptr);
+    struct sessions_client_window_facts facts = {.cwd = STR("/"), .pid = 1};
+    sessions_client_become_window(core, client, &facts);
+    sessions_client_window_size(core, client, 120, 40, 8, 16);
+    sessions_client_identify_window(core, client);
+    struct sessions_session_attach_how how = {.name = STR("s")};
+    struct error err;
+    CHECK(sessions_session_attach_client(core, client, &how, &err) == status_ok);
+    if (looks) {
+        sessions_core_client(core, client)->flags |= SESSIONS_CLIENT_READONLY;
+    }
+    sessions_held_attached(core);
+    return client;
+}
+
+// What is typed while a move holds the apps goes to none of them, and to the one build that goes on, once and in order:
+// the old one's when the move is off, else the new one's, and there not before it is ix and has a window he types in.
+TEST(what_is_typed_while_a_move_holds_the_apps_is_given_once) {
+    buf_init(&held_given, alloc_heap());
+    struct sessions_core *was = native_world(), *is = native_world();
+    was->registry->held_input = is->registry->held_input = held_types;
+    struct app app;
+    app_start(was, &app);
+    const uint32_t window = held_opens(was, false);
+    app_heard(was, &app);
+    const struct sessions_pane *p = sessions_core_pane(was, 0);
+
+    // Off: given all, by the build that kept it.
+    sessions_held_begin(was);
+    sessions_native_key(was, 0, 'a');
+    sessions_held_keep(was, window, STR("1"));
+    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 0U);
+    sessions_held_end(was);
+    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 2U);
+    CHECK_STR_EQ(buf_str(&held_given), STR("1 "));
+    app_heard(was, &app);
+    buf_clear(&held_given);
+
+    // Carried through: the pane's in its record, the window's as the old build ends.
+    sessions_held_begin(was);
+    sessions_native_key(was, 0, 'b');
+    sessions_native_paste(was, 0, STR("c"));
+    struct buf w, last;
+    buf_init(&w, was->a);
+    buf_init(&last, was->a);
+    sessions_upgrade_save_native(&w, p);
+    sessions_held_keep(was, window, STR("2"));
+    sessions_held_keep(was, window, STR("3"));
+    sessions_held_last(was, &last);
+    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 0U);
+
+    sessions_held_begin(is);
+    struct vt_wire_reader r = reader_of(&w);
+    CHECK(sessions_upgrade_restore_native(is, &r, 0));
+    CHECK_EQ(vt_wire_left(&r), 0);
+    struct app now;
+    app_start(is, &now);
+    EXPECT_EQ(lang_outlet_queued(sessions_core_pane(is, 0)->native_outlet), 0U);
+    sessions_held_carried(is, buf_str(&last), true);
+    sessions_held_end(is);
+    EXPECT_EQ(lang_outlet_queued(sessions_core_pane(is, 0)->native_outlet), 2U);
+    app_heard(is, &now);
+    // No window was there yet: the first he types in is given it.
+    (void)held_opens(is, true);
+    EXPECT_EQ(held_given.len, 0U);
+    (void)held_opens(is, false);
+    CHECK_STR_EQ(buf_str(&held_given), STR("2 3 "));
+
+    // None in time: it goes, a password perhaps, and no window later has it.
+    buf_clear(&held_given);
+    struct sessions_core *late = native_world();
+    late->registry->held_input = held_types;
+    sessions_held_begin(late);
+    sessions_held_carried(late, buf_str(&last), true);
+    sessions_held_end(late);
+    sessions_held_late(late);
+    (void)held_opens(late, false);
+    EXPECT_EQ(held_given.len, 0U);
+
+    buf_drop(&w);
+    buf_drop(&last);
+    app_drop(was, &app);
+    app_drop(is, &now);
+    sessions_core_drop(was);
+    sessions_core_drop(is);
+    sessions_core_drop(late);
+    buf_drop(&held_given);
+}
+
+static uint32_t menu_answers;
+
+static void menu_answered(struct sessions_core *core, uint32_t client, void *data, bool has_line, uint32_t line,
+                          platform_key_code key) {
+    (void)core;
+    (void)client;
+    (void)data;
+    (void)line;
+    (void)key;
+    menu_answers += has_line ? 1 : 0;
+}
+
+static void desktop_menu(struct sessions_core *core, platform_key_code key, const uint32_t *client, bool in_front) {
+    (void)key;
+    (void)in_front;
+    const struct sessions_client_menu_line lines[] = {
+        {.name = STR("One"), .has_name = true, .key = STR("Enter"), .has_key = true}};
+    CHECK(client != nullptr);
+    CHECK(sessions_menu_centred(core, *client, STR("menu"), lines, 1, menu_answered, nullptr));
+}
+
+// What he typed at a program goes to no other, whatever came in front meanwhile: not to the menu Win opens after it, nor
+// to a tab something else put there. What he typed after Win is the menu's.
+TEST(what_is_typed_in_a_move_goes_where_it_was_typed) {
+    buf_init(&held_given, alloc_heap());
+    struct sessions_core *core = native_world();
+    core->registry->held_input = held_types;
+    sessions_registry_desktop_key(core->registry,
+                                  (struct sessions_desktop_key){.key = PLATFORM_KEYC_WIN, .pressed = desktop_menu});
+    world_tab(core, 0, 1, 1, "x", 1, 1);
+    struct sessions_pane *other = sessions_core_pane(core, 1);
+    other->native = other->native_running = other->native_app = true;
+    struct app app;
+    app_start(core, &app);
+    const struct sessions_pane *p = sessions_core_pane(core, 0);
+    const uint32_t first = 0, second = 1;
+    (void)sessions_session_set_current(core, 0, &first);
+    const uint32_t window = held_opens(core, false);
+    app_heard(core, &app);
+
+    menu_answers = 0;
+    sessions_held_begin(core);
+    sessions_held_keep(core, window, STR("\r"));
+    CHECK(sessions_held_desktop(core, PLATFORM_KEYC_WIN, false, 0));
+    sessions_held_end(core);
+    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 1U);
+    EXPECT_EQ(menu_answers, 0U);
+    sessions_client_clear_overlay(core, window);
+    app_heard(core, &app);
+
+    sessions_held_begin(core);
+    CHECK(sessions_held_desktop(core, PLATFORM_KEYC_WIN, false, 0));
+    sessions_held_keep(core, window, STR("\r"));
+    sessions_held_end(core);
+    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 0U);
+    EXPECT_EQ(menu_answers, 1U);
+
+    sessions_held_begin(core);
+    sessions_held_keep(core, window, STR("x"));
+    (void)sessions_session_set_current(core, 0, &second);
+    sessions_held_end(core);
+    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 1U);
+    EXPECT_EQ(other->ntyped_ahead, 0U);
+
+    app_drop(core, &app);
+    sessions_core_drop(core);
+    buf_drop(&held_given);
 }
 
 #ifdef _WIN32

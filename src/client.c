@@ -1158,10 +1158,14 @@ void sessions_client_paste(struct sessions_core *core, uint32_t client, str byte
     if (t == nullptr || !sessions_tab_active_pane(t, &wp)) {
         return;
     }
+    sessions_client_paste_at(core, client, wp, bytes);
+}
+
+void sessions_client_paste_at(struct sessions_core *core, uint32_t client, uint32_t pane, str bytes) {
     sessions_client_update_latest(core, client);
-    sessions_pane_paste(core, wp, PLATFORM_KEYC_PASTE_START, STR("\x1b[200~"));
-    sessions_pane_paste(core, wp, PLATFORM_KEYC_NONE, bytes);
-    sessions_pane_paste(core, wp, PLATFORM_KEYC_PASTE_END, STR("\x1b[201~"));
+    sessions_pane_paste(core, pane, PLATFORM_KEYC_PASTE_START, STR("\x1b[200~"));
+    sessions_pane_paste(core, pane, PLATFORM_KEYC_NONE, bytes);
+    sessions_pane_paste(core, pane, PLATFORM_KEYC_PASTE_END, STR("\x1b[201~"));
 }
 
 void sessions_client_focus(struct sessions_core *core, uint32_t client, bool focused) {

@@ -21,6 +21,7 @@
 #include "vt/image.h"
 #include "sessions/input.h"
 #include "sessions/job.h"
+#include "sessions/held.h"
 #include "sessions/key_bindings.h"
 #include "sessions/log.h"
 #include "sessions/objects.h"
@@ -550,6 +551,9 @@ static void server_timer(struct sessions_core *core, platform_source_id id) {
     case SESSIONS_TIMER_CLIENT_PANE_RESIZE:
         sessions_server_resize_timer(core, n);
         return;
+    case SESSIONS_TIMER_HELD:
+        sessions_held_late(core);
+        return;
     case SESSIONS_TIMER_TAB_OFFSET:
         sessions_tty_update_window_offset(core, n);
         return;
@@ -557,7 +561,7 @@ static void server_timer(struct sessions_core *core, platform_source_id id) {
         break;
     }
     // Each area's kinds: the objects 1-7, the UI 16-19, restore 20-24, copy
-    // mode's drag 25 and pause 27, a popup's parser 28, flight 32 and other pieces' through the registry, the terminal 0x70-0x7f.
+    // mode's drag 25 and pause 27, a popup's parser 28, a move's kept keys 29, flight 32 and other pieces' through the registry, the terminal 0x70-0x7f.
     if (kind >= 1 && kind <= 7) {
         sessions_objects_timer(core, kind, n);
     } else if (kind >= 16 && kind <= 19) {
@@ -670,7 +674,10 @@ void sessions_server_handle(struct sessions_core *core, struct platform_input *i
         uint32_t foreground = 0;
         uint64_t at = 0;
         uint64_t key = platform_input_key(in, &has_foreground, &foreground, &at);
-        sessions_key_bindings_desktop_pressed(core, key, has_foreground, foreground);
+        // A move holding the apps, it waits among what is typed.
+        if (!sessions_held_desktop(core, key, has_foreground, foreground)) {
+            sessions_key_bindings_desktop_pressed(core, key, has_foreground, foreground);
+        }
         break;
     }
     case platform_input_signal:

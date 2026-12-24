@@ -281,6 +281,10 @@ void sessions_client_window_mouse(struct sessions_core *core, uint32_t client,
                                   const struct sessions_client_window_mouse *cm);
 // A window's paste, bracketed into its current pane (client_paste).
 void sessions_client_paste(struct sessions_core *core, uint32_t client, str bytes);
+// To pane, whatever is in front.
+void sessions_client_paste_at(struct sessions_core *core, uint32_t client, uint32_t pane, str bytes);
+// client's key to pane, whatever is in front; one that is bound or begins a binding is dropped.
+void sessions_client_key_at(struct sessions_core *core, uint32_t client, uint32_t pane, platform_key_code key);
 // A window gained or lost the focus (client_focus).
 void sessions_client_focus(struct sessions_core *core, uint32_t client, bool focused);
 // A window's new size (client_resized).
