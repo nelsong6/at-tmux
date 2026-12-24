@@ -3010,8 +3010,11 @@ static void set_job_result(const struct sessions_set_job *job, struct buf *out) 
 static void set_came_back_start(struct sessions_core *core);
 
 // What a set restored unasked comes back after, for the log and the messages.
-static str set_after(bool lost, bool told) {
-    return told ? STR("being told to end") : lost ? STR("a crash") : STR("a reboot");
+static str set_after(bool lost, enum sessions_ending_how how) {
+    return !lost                             ? STR("a reboot")
+           : how == SESSIONS_ENDING_WINDOWS ? STR("being told to end")
+           : how == SESSIONS_ENDING_KILLED  ? STR("being killed")
+                                             : STR("a crash");
 }
 
 static void set_job_end(struct sessions_core *core, bool done) {
@@ -3047,7 +3050,7 @@ static void set_job_end(struct sessions_core *core, bool done) {
             }
         }
         if (job->has_fresh) {
-            str after = set_after(job->lost, job->told);
+            str after = set_after(job->lost, job->how);
             struct buf message;
             buf_init(&message, a);
             buf_format(&message, "session-set: %s after %.*s", undone ? "restore failed" : "restored", (int)after.len,
@@ -3677,10 +3680,10 @@ static bool set_fresh_session(const struct sessions_core *core, uint32_t *out) {
     return fresh;
 }
 
-// Whether the flight record says that the server that saved snap was told to end by the OS.
-static bool set_told_to_end(const struct sessions_core *core, const struct sessions_set_snap *snap) {
+// How the server that saved snap ended, as the flight record says.
+static enum sessions_ending_how set_ending(const struct sessions_core *core, const struct sessions_set_snap *snap) {
     if (!core->registry->has_flight || core->registry->flight.ended == nullptr) {
-        return false;
+        return SESSIONS_ENDING_UNKNOWN;
     }
     struct sessions_flight_ending fe = {.how = SESSIONS_ENDING_UNKNOWN};
     buf_init(&fe.report, core->a);
@@ -3688,7 +3691,7 @@ static bool set_told_to_end(const struct sessions_core *core, const struct sessi
     core->registry->flight.ended((uint32_t)snap->pid, snap->seen, &fe);
     buf_drop(&fe.report);
     buf_drop(&fe.reason);
-    return fe.how == SESSIONS_ENDING_WINDOWS;
+    return fe.how;
 }
 
 // ss_restore_silent: rebuild the previous set (taken on success) in place of a new server's session, unasked, the
@@ -3701,13 +3704,13 @@ static bool set_restore_silent(struct sessions_core *core, struct sessions_set_s
     if (!set_change(core, set_put_tried, &tried)) {
         return false;
     }
-    const bool told = lost && set_told_to_end(core, snap);
-    struct sessions_log_field fields[] = {{STR("after"), set_after(lost, told), false}};
+    const enum sessions_ending_how how = lost ? set_ending(core, snap) : SESSIONS_ENDING_UNKNOWN;
+    struct sessions_log_field fields[] = {{STR("after"), set_after(lost, how), false}};
     sessions_log_event(STR("the previous session set is restored unasked"), fields, 1);
     set_job_start_previous(core, snap, &s, client, true);
     if (set_state(core)->job != nullptr) {
         set_state(core)->job->lost = lost;
-        set_state(core)->job->told = told;
+        set_state(core)->job->how = how;
     }
     return true;
 }
