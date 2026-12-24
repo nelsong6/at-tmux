@@ -338,13 +338,8 @@ void sessions_pane_send_resize(struct sessions_core *core, uint32_t pane, uint32
     struct error err;
     if (platform_pty_resize(p->pty, pane_u16(sx), pane_u16(sy), xpixel, ypixel, &err) != status_ok) {
         str why = error_text(&err);
-        // A console that is closing (close's event sent, its program still ending) can't be
-        // resized: the C's win32_pty_resize ignored it; only Unix's TIOCSWINSZ was fatal.
-#ifdef _WIN32
+        // One that is closing (its program still ending) can't be resized: no reason to end every other pane too.
         sessions_log_debug("window_pane_send_resize: %%%u not resized: %.*s", pane, (int)why.len, why.ptr);
-#else
-        fault("ioctl failed: %.*s", (int)why.len, why.ptr);
-#endif
     }
 }
 

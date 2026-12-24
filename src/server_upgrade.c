@@ -1078,7 +1078,7 @@ bool sessions_upgrade_client_busy(const struct sessions_upgrade_client_facts *f,
         if (f->waits_on_channel) {
             return false;
         }
-        buf_put(why, STR("a tmux command is running"));
+        buf_put(why, STR("a command of ix's is running"));
         return true;
     }
     if (f->connecting) {
@@ -1142,7 +1142,7 @@ bool sessions_upgrade_busy(const struct sessions_core *core, struct buf *why) {
         return true;
     }
     if (sessions_job_still_running(core)) {
-        buf_put(why, STR("a command started by tmux is still running"));
+        buf_put(why, STR("a command ix started is still running"));
         return true;
     }
     // Panes first: a client running a command is often the one asking for the status, and would
@@ -2936,7 +2936,7 @@ enum status sessions_restore_export_pane(struct sessions_core *core, uint32_t pa
     sessions_options_set_number(core, place, STR("remain-on-exit"), 1);
     struct buf why;
     buf_init(&why, core->a);
-    buf_format(&why, "Moved to the tmux server with process %u", server_pid);
+    buf_format(&why, "Moved to ix's process %u", server_pid);
     sessions_options_set_string(core, place, STR("remain-on-exit-format"), false, buf_str(&why));
     buf_drop(&why);
     sessions_server_destroy_pane(core, pane, false);

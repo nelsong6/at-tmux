@@ -2290,10 +2290,15 @@ static void set_tab_open(struct allocator *a, struct sessions_set_dos *out, stru
     d->native = set_pane_native(f, panes_at);
 }
 
-// A tab's panes after its first, its layout and name: what finishes a tab made at where, from its
+// A tab's name, its panes after its first and its layout: what finishes a tab made at where, from its
 // fields f (a window line's or a closed-windows line's), panes at panes_at.
 static void set_finish_tab(struct allocator *a, struct sessions_set_dos *out, struct set_where where,
                            const struct platform_buf_list *f, size_t panes_at, str layout, str name, uint64_t flags) {
+    // First: a pane or a layout that can't be made ends the tab's steps, and the name a person gave it isn't lost with it.
+    if ((flags & SESSIONS_SET_AUTONAME) == 0) {
+        struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_TAB_RENAME, where);
+        buf_put(&d->text, name);
+    }
     size_t panes = set_minus(f->len, panes_at) / SESSIONS_SET_PANE_FIELDS;
     for (size_t p = 1; p < panes; p++) {
         size_t at = set_plus(panes_at, set_times(p, SESSIONS_SET_PANE_FIELDS));
@@ -2312,10 +2317,6 @@ static void set_finish_tab(struct allocator *a, struct sessions_set_dos *out, st
     }
     struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_LAYOUT, where);
     buf_put(&d->text, layout);
-    if ((flags & SESSIONS_SET_AUTONAME) == 0) {
-        d = set_do_push(a, out, SESSIONS_SET_DO_TAB_RENAME, where);
-        buf_put(&d->text, name);
-    }
 }
 
 // A new step at the end, doing nothing yet.
@@ -3413,37 +3414,37 @@ void sessions_set_ended_make(struct allocator *a, enum sessions_ending_how how, 
     e->has_line = true;
     switch (how) {
     case SESSIONS_ENDING_CRASHED:
-        buf_put(&e->line, STR("-The tmux server crashed: "));
+        buf_put(&e->line, STR("-ix crashed: "));
         set_menu_text(crash != nullptr ? *crash : STR(""), &e->line);
-        e->title = " Server crashed ";
+        e->title = " ix crashed ";
         e->logged = "after a crash";
         break;
     case SESSIONS_ENDING_KILLED:
-        buf_put(&e->line, STR("-The tmux server was killed from outside: it left no crash record"));
-        e->title = " Server killed ";
+        buf_put(&e->line, STR("-Something outside ix ended it: it left no crash record"));
+        e->title = " ix was ended ";
         e->logged = "after an outside kill";
         break;
     case SESSIONS_ENDING_WINDOWS:
-        buf_put(&e->line, STR("-Windows ended the session, and the tmux server with it"));
+        buf_put(&e->line, STR("-Windows ended the session, and ix with it"));
         e->title = " Ended with Windows ";
         e->logged = "after Windows ended the session";
         break;
     case SESSIONS_ENDING_SIGNED_IN:
 #ifdef _WIN32
-        buf_put(&e->line, STR("-The tmux server ended before this Windows sign-in, with no word from Windows"));
+        buf_put(&e->line, STR("-ix ended before this Windows sign-in, with no word from Windows"));
 #else
-        buf_put(&e->line, STR("-The tmux server ended before this sign-in"));
+        buf_put(&e->line, STR("-ix ended before this sign-in"));
 #endif
         e->title = " Previous session set ";
         e->logged = "after an end before this sign-in";
         break;
     case SESSIONS_ENDING_UNKNOWN:
         if (stopped != 0) {
-            buf_put(&e->line, STR("-The tmux server was told to exit"));
-            e->title = " Server shut down ";
+            buf_put(&e->line, STR("-ix was told to end"));
+            e->title = " ix ended ";
             e->logged = "after being told to exit";
         } else {
-            buf_put(&e->line, STR("-The tmux server stopped while this PC was running, and nothing says why"));
+            buf_put(&e->line, STR("-ix stopped while this PC was running, and nothing says why"));
             e->title = " Previous session set ";
             e->logged = "after a stop with no report";
         }

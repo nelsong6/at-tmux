@@ -123,3 +123,22 @@ TEST(the_set_home_kept_comes_back_beside_the_sessions_opened_meanwhile) {
     buf_drop(&sub);
     buf_drop(&home);
 }
+
+// A tab's name a person gave comes back before its other panes and its layout: one of those that fails ends the rest.
+TEST(a_tabs_name_comes_back_before_what_may_fail) {
+    struct allocator *a = alloc_heap();
+    struct platform_buf_list f;
+    platform_buf_list_init(&f, a);
+    for (size_t i = 0; i < SESSIONS_SET_CLOSED_PANES + (2 * SESSIONS_SET_PANE_FIELDS); i++) {
+        platform_buf_list_push(&f, i == 1 ? STR("s") : i == 5 ? STR("mine") : i == 3 || i == 4 ? STR("0") : STR(""));
+    }
+    struct sessions_set_dos dos = {0};
+    const uint32_t indexes[] = {0};
+    sessions_set_reopen_dos(a, &f, indexes, 1, true, 0, false, &dos);
+    CHECK(dos.len >= 4 && dos.items[0].kind == SESSIONS_SET_DO_TAB_OPEN);
+    CHECK(dos.len >= 4 && dos.items[1].kind == SESSIONS_SET_DO_TAB_RENAME);
+    CHECK_STR_EQ(buf_str(&dos.items[1].text), STR("mine"));
+    CHECK(dos.len >= 4 && dos.items[2].kind == SESSIONS_SET_DO_PANE_SPLIT);
+    sessions_set_dos_drop(a, &dos);
+    platform_buf_list_drop(&f);
+}
