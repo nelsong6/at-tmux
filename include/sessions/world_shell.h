@@ -40,7 +40,7 @@ void sessions_shell_line_words(struct allocator *a, str line, struct sessions_wo
 // older build's words come in (the move, the set's restore; for one release); 0 for words that already start with
 // their app.
 size_t sessions_words_app_at(const str *words, size_t count);
-// The SHELL a pane's programs are given, appended to out: the role's link beside the world's file
+// The SHELL a pane's programs are given, appended to out: on Linux the account's own, on Windows the role's link beside the world's file
 // (which a release installs), so $SHELL -c ... in a program the shell runs reaches the world's
 // shell, never the PC's.
 void sessions_shell_link(struct buf *out);

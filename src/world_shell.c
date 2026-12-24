@@ -6,6 +6,7 @@
 
 #include "platform/core.h"
 #include "platform/file.h"
+#include "platform/system.h"
 #include "shell/run.h"
 
 void sessions_words_drop(struct sessions_words *w) {
@@ -50,9 +51,6 @@ size_t sessions_words_app_at(const str *words, size_t count) {
 void sessions_shell_link(struct buf *out) {
 #ifdef _WIN32
     str link = STR(SESSIONS_SHELL_ROLE ".exe");
-#else
-    str link = STR(SESSIONS_SHELL_ROLE);
-#endif
     struct buf file;
     buf_init(&file, out->a);
     platform_world_file(&file);
@@ -63,4 +61,11 @@ void sessions_shell_link(struct buf *out) {
         platform_path_join(out, folder, link);
     }
     buf_drop(&file);
+#else
+    // The account's own: vim's `:!`, less' `!` and `sudo -s` start it, and nothing installs one of ix's on Linux.
+    size_t before = out->len;
+    if (!platform_user_shell(out) || out->len == before) {
+        buf_put(out, STR("/bin/sh"));
+    }
+#endif
 }
