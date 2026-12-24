@@ -157,7 +157,7 @@ static uint32_t held_opens(struct sessions_core *core, bool looks) {
     sessions_client_identify_window(core, client);
     struct sessions_session_attach_how how = {.name = STR("s")};
     struct error err;
-    CHECK(sessions_session_attach_client(core, client, &how, &err) == status_ok);
+    EXPECT(sessions_session_attach_client(core, client, &how, &err) == status_ok);
     if (looks) {
         sessions_core_client(core, client)->flags |= SESSIONS_CLIENT_READONLY;
     }
