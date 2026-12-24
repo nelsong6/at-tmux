@@ -227,9 +227,7 @@ static platform_key_code input_forward(struct sessions_core *core, uint32_t clie
 
 void sessions_client_key_at(struct sessions_core *core, uint32_t client, uint32_t pane, platform_key_code key) {
     const struct sessions_client *c = sessions_core_client(core, client);
-    const struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (c == nullptr || !c->has_session || sessions_client_has(c, SESSIONS_CLIENT_READONLY) || p == nullptr ||
-        p->nmodes != 0) {
+    if (c == nullptr || !c->has_session || sessions_client_has(c, SESSIONS_CLIENT_READONLY)) {
         return;
     }
     const platform_key_code mask = PLATFORM_KEYC_MASK_KEY | PLATFORM_KEYC_MASK_MODIFIERS;

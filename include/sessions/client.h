@@ -294,8 +294,7 @@ uint64_t sessions_typed_ago(const struct sessions_core *core);
 bool sessions_client_types(struct sessions_client *c, platform_key_code key);
 // To pane, whatever is in front.
 void sessions_client_paste_at(struct sessions_core *core, uint32_t client, uint32_t pane, str bytes);
-// client's key to pane, whatever is in front; one that is bound or begins a binding is dropped, and any with a
-// mode over the pane.
+// client's key to pane, whatever is in front; one that is bound or begins a binding is dropped.
 void sessions_client_key_at(struct sessions_core *core, uint32_t client, uint32_t pane, platform_key_code key);
 // A window gained or lost the focus (client_focus).
 void sessions_client_focus(struct sessions_core *core, uint32_t client, bool focused);

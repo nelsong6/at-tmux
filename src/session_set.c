@@ -3009,6 +3009,11 @@ static void set_job_result(const struct sessions_set_job *job, struct buf *out) 
 // carries on.
 static void set_came_back_start(struct sessions_core *core);
 
+// What a set restored unasked comes back after, for the log and the messages.
+static str set_after(bool lost, bool told) {
+    return told ? STR("being told to end") : lost ? STR("a crash") : STR("a reboot");
+}
+
 static void set_job_end(struct sessions_core *core, bool done) {
     struct allocator *a = core->a;
     struct sessions_set_state *st = set_state(core);
@@ -3042,7 +3047,7 @@ static void set_job_end(struct sessions_core *core, bool done) {
             }
         }
         if (job->has_fresh) {
-            str after = job->lost ? STR("a crash") : STR("a reboot");
+            str after = set_after(job->lost, job->told);
             struct buf message;
             buf_init(&message, a);
             buf_format(&message, "session-set: %s after %.*s", undone ? "restore failed" : "restored", (int)after.len,
@@ -3672,20 +3677,37 @@ static bool set_fresh_session(const struct sessions_core *core, uint32_t *out) {
     return fresh;
 }
 
+// Whether the flight record says that the server that saved snap was told to end by the OS.
+static bool set_told_to_end(const struct sessions_core *core, const struct sessions_set_snap *snap) {
+    if (!core->registry->has_flight || core->registry->flight.ended == nullptr) {
+        return false;
+    }
+    struct sessions_flight_ending fe = {.how = SESSIONS_ENDING_UNKNOWN};
+    buf_init(&fe.report, core->a);
+    buf_init(&fe.reason, core->a);
+    core->registry->flight.ended((uint32_t)snap->pid, snap->seen, &fe);
+    buf_drop(&fe.report);
+    buf_drop(&fe.reason);
+    return fe.how == SESSIONS_ENDING_WINDOWS;
+}
+
 // ss_restore_silent: rebuild the previous set (taken on success) in place of a new server's session, unasked, the
 // save's tried marked first so a restore that fails or kills the server is offered next time. lost: the server that
-// left it ended while the PC stayed up (a crash), said when it is done.
+// left it ended while the PC stayed up, said when it is done: a crash, or told to by the OS (a sign-out and in again so
+// soon that the PC's sign-in began before it, or ix stopped by its service).
 static bool set_restore_silent(struct sessions_core *core, struct sessions_set_snap *snap, uint32_t s,
                                const uint32_t *client, bool lost) {
     bool tried = true;
     if (!set_change(core, set_put_tried, &tried)) {
         return false;
     }
-    struct sessions_log_field fields[] = {{STR("after"), lost ? STR("a crash") : STR("a reboot"), false}};
+    const bool told = lost && set_told_to_end(core, snap);
+    struct sessions_log_field fields[] = {{STR("after"), set_after(lost, told), false}};
     sessions_log_event(STR("the previous session set is restored unasked"), fields, 1);
     set_job_start_previous(core, snap, &s, client, true);
     if (set_state(core)->job != nullptr) {
         set_state(core)->job->lost = lost;
+        set_state(core)->job->told = told;
     }
     return true;
 }
