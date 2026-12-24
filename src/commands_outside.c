@@ -235,6 +235,7 @@ static enum sessions_cmd_result outside_processes(struct sessions_core *core, st
     return SESSIONS_CMD_NORMAL;
 #else
     (void)core;
+    (void)request;
     sessions_sink_fail(sink, STR("the world reads its processes from its jobs, which are only on Windows so far"));
     return SESSIONS_CMD_ERROR;
 #endif
