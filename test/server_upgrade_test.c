@@ -309,6 +309,7 @@ TEST(what_is_typed_in_a_move_goes_where_it_was_typed) {
     sessions_held_begin(core);
     sessions_held_keep(core, window, STR("q"));
     CHECK(sessions_pane_copy_mode_enter(core, 0, 0, false, false));
+    app_heard(core, &app); // copy mode asks it for its lines
     sessions_held_end(core);
     EXPECT_EQ(lang_outlet_queued(p->native_outlet), 0U);
     EXPECT_EQ(p->nmodes, 1U);
