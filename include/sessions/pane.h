@@ -373,6 +373,8 @@ STATUS enum status sessions_pane_respawn_run(struct sessions_core *core, uint32_
 // The app a pane runs, as a person or a log reads it, appended to out: its words' first (its app's name), a typed
 // run's case (FeedView), else its shell.
 void sessions_pane_program(const struct sessions_pane *p, struct buf *out);
+// The same as a person reads it, a tab's name: a typed run's is its app's own name ("shell" for a ShellResume).
+void sessions_pane_app(const struct sessions_core *core, const struct sessions_pane *p, struct buf *out);
 // Its typed run replaced by a copy of run (nullptr: none); a run given drops its words, which it holds in place of.
 void sessions_pane_set_run(struct sessions_pane *p, const struct lang_app_run *run);
 

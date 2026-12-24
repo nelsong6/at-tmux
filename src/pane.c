@@ -82,6 +82,17 @@ void sessions_pane_program(const struct sessions_pane *p, struct buf *out) {
     }
 }
 
+void sessions_pane_app(const struct sessions_core *core, const struct sessions_pane *p, struct buf *out) {
+    bool typed = p->nwords == 0 && p->run != nullptr && core->registry->run_app != nullptr;
+    // It only looks in the app table, but its pointer is the one a menu's start calls too, on a core of its own.
+    str name = typed ? core->registry->run_app((struct sessions_core *)core, p->run) : STR("");
+    if (name.len != 0) {
+        buf_put(out, name);
+    } else {
+        sessions_pane_program(p, out);
+    }
+}
+
 void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p) {
     (void)core;
     struct allocator *a = p->a;
