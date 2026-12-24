@@ -418,8 +418,9 @@ struct sessions_set_job {
     // The session a restore with no offer replaces.
     bool has_fresh;
     struct buf fresh;
-    // A restore with no offer of a set lost while the PC stayed up (a crash), not by a reboot.
-    bool lost;
+    // A restore with no offer of a set lost while the PC stayed up, not by a reboot: a crash, unless its server was told
+    // to end by the OS.
+    bool lost, told;
 };
 
 // session-set.c's globals, the wider fields first. Each has_X says whether X holds anything.
