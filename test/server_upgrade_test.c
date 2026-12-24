@@ -348,6 +348,7 @@ TEST(a_notice_takes_no_running_text) {
     EXPECT_EQ(menu_answers, 1U);
     app_drop(core, &app);
     sessions_core_drop(core);
+}
 
 // A window's link of the test's: each record is a key 'o'.
 static struct lang_outlet *there_outlet;
