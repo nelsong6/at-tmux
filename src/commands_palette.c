@@ -418,6 +418,9 @@ static void palette_add_bindings(struct sessions_core *core, struct sessions_pal
         }
         for (size_t k = 0; k < vt_map_count(&t->bindings); k++) {
             const struct sessions_binding *bd = vt_map_at(&t->bindings, k);
+            if (platform_key_is_mouse(bd->key)) {
+                continue; // most need the place the mouse was at, and what the wheel does on the status line has a key of its own
+            }
             buf_clear(&p->tags);
             palette_set_tags(core, p, &bd->action);
             buf_clear(&command);
