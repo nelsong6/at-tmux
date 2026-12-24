@@ -708,6 +708,16 @@ void sessions_input_pane_title(struct sessions_core *core, uint32_t pane, str ti
     sessions_server_status_window(core, t);
 }
 
+void sessions_input_pane_folder(struct sessions_core *core, uint32_t pane, str folder) {
+    struct sessions_pane *wp = sessions_core_pane(core, pane);
+    if (wp == nullptr) {
+        return;
+    }
+    vt_screen_set_path(&wp->base, folder);
+    sessions_restore_set_changed(core);
+    sessions_server_status_window(core, wp->tab);
+}
+
 void sessions_input_reset_pane(struct sessions_core *core, uint32_t pane, bool clear) {
     bool to_tty = input_pane_shows_base(core, pane);
     input_pane_with(core, pane, to_tty, &(struct input_pane_args){.job = INPUT_PANE_JOB_RESET, .clear = clear});

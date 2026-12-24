@@ -228,6 +228,7 @@ static void native_take(struct sessions_core *core, uint32_t pane, const struct 
     }
     const struct lang_draw *draw = lang_from_pane_get_draw(from);
     const struct lang_title *title = lang_from_pane_get_title(from);
+    const struct lang_working_directory *folder = lang_from_pane_get_folder(from);
     const struct lang_mode *mode = lang_from_pane_get_mode(from);
     const struct lang_clipboard_set *clip = lang_from_pane_get_clipboard_set(from);
     const struct lang_notification *note = lang_from_pane_get_notification(from);
@@ -243,6 +244,8 @@ static void native_take(struct sessions_core *core, uint32_t pane, const struct 
         sessions_log_debug("native: floating %%%u's title or bell passed over", pane);
     } else if (title != nullptr) {
         native_title(core, pane, title->text);
+    } else if (folder != nullptr) {
+        sessions_input_pane_folder(core, pane, folder->path);
     } else if (mode != nullptr) {
         native_mode(core, pane, mode);
     } else if (clip != nullptr) {
