@@ -217,6 +217,9 @@ static void log_open_file(str name) {
     buf_format(&path, "ix-%.*s-%u.log", (int)name.len, name.ptr, platform_process_id());
     struct error err;
     log_file_open = platform_file_open(buf_str(&path), platform_open_append, &log_file, &err) == status_ok;
+    if (log_file_open && platform_file_chmod(buf_str(&path), 0600, &err) != status_ok) {
+        log_close_file(); // it holds commands: for no one else to read
+    }
     buf_drop(&path);
 }
 
@@ -323,7 +326,11 @@ static void log_write(str prefix, str text) {
     buf_init(&line, alloc_heap());
     buf_format(&line, "%lld.%06lld ", (long long)(ns / 1000000000), (long long)(ns % 1000000000 / 1000));
     buf_put(&line, prefix);
-    sessions_log_vis(text, &line);
+    struct buf masked; // a command in it may hold a key
+    buf_init(&masked, alloc_heap());
+    logline_redact(text, &masked);
+    sessions_log_vis(buf_str(&masked), &line);
+    buf_drop(&masked);
     buf_put_byte(&line, '\n');
     struct error err;
     (void)platform_file_write_all(log_file, buf_str(&line), &err);

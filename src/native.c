@@ -252,8 +252,7 @@ static void native_take(struct sessions_core *core, uint32_t pane, const struct 
         sessions_alerts_queue(core, p->tab, SESSIONS_TAB_BELL);
     } else if (note != nullptr) {
         // No window here shows a notification yet (ORD-157 item 17): it rings the pane's bell.
-        sessions_log_debug("native: %%%u notifies: %.*s: %.*s", pane, (int)note->title.len, note->title.ptr,
-                           (int)note->body.len, note->body.ptr);
+        sessions_log_debug("native: %%%u notifies", pane);
         sessions_alerts_queue(core, p->tab, SESSIONS_TAB_BELL);
     } else if (lang_from_pane_get_clipboard_get(from) != nullptr) {
         // The clipboard is read with ORD-490's next part: the answer is empty.
