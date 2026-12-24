@@ -337,25 +337,10 @@ enum status sessions_outside_open(str target, const str *args, size_t count, str
                   (int)target.len, target.ptr);
         return status_failed;
     }
-    struct buf parameters;
-    buf_init(&parameters, alloc_heap());
-#ifdef _WIN32
-    if (count > 0) {
-        platform_quote_args(args, count, &parameters);
-    }
-#else
-    for (size_t i = 0; i < count; i++) {
-        if (i > 0) {
-            buf_put_byte(&parameters, ' ');
-        }
-        buf_put(&parameters, args[i]);
-    }
-#endif
     struct error why;
-    bool ok = platform_open_outside(target, buf_str(&parameters), dir, &why) == status_ok;
-    buf_drop(&parameters);
+    bool ok = platform_open_outside_args(target, args, count, dir, &why) == status_ok;
     if (!ok) {
-        error_set(err, "can't open %.*s", (int)target.len, target.ptr);
+        error_set(err, "can't open %.*s: %s", (int)target.len, target.ptr, why.text);
         return status_failed;
     }
     return status_ok;
