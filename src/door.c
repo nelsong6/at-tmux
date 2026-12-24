@@ -171,6 +171,16 @@ void sessions_door_run(struct sessions_core *core) {
     }
 }
 
+void sessions_door_run_records(struct sessions_core *core, enum lang_channel_kind kind) {
+    struct door_item item;
+    while (core->door != nullptr && platform_queue_try_recv(core->door->inbox, &item)) {
+        if (item.call == nullptr && lang_envelope_channel(item.envelope) == (uint32_t)kind &&
+            lang_envelope_step(item.envelope) == lang_channel_record) {
+            door_channel(core, item.envelope);
+        }
+    }
+}
+
 void sessions_door_finish(struct sessions_core *core) {
     struct sessions_door_state *d = core->door;
     if (d == nullptr) {

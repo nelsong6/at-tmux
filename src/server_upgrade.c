@@ -1363,7 +1363,38 @@ void sessions_upgrade_save_native(struct buf *o, const struct sessions_pane *wp)
     }
     vt_wire_put_u32(o, wp->run != nullptr ? 1 : 0);
     vt_wire_put_data(o, buf_str(&run));
+    // What was typed to its app and it wasn't given (held.h); its size and the focus the new build tells it itself.
+    struct buf typed;
+    buf_init(&typed, wp->a);
+    for (size_t i = 0; i < wp->ntyped_ahead; i++) {
+        const struct lang_to_pane *to = wp->typed_ahead[i];
+        if (lang_to_pane_get_key(to) == nullptr && lang_to_pane_get_paste(to) == nullptr &&
+            lang_to_pane_get_mouse(to) == nullptr) {
+            continue;
+        }
+        buf_clear(&run);
+        lang_encode(&lang_to_pane_desc, to, &run);
+        vt_wire_put_data(&typed, buf_str(&run));
+    }
+    vt_wire_put_data(o, buf_str(&typed));
+    buf_drop(&typed);
     buf_drop(&run);
+}
+
+// What the old build kept for the pane's app, kept here for it.
+static bool upgr_read_typed(struct sessions_core *core, struct sessions_pane *wp, str typed) {
+    struct vt_wire_reader r = vt_wire_reader_init(typed);
+    while (vt_wire_left(&r) != 0) {
+        str bytes = vt_wire_get_data(&r);
+        struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
+        struct error why;
+        if (r.error || lang_decode(core->a, &lang_to_pane_desc, bytes, to, &why) != status_ok) {
+            lang_free(core->a, &lang_to_pane_desc, to);
+            return false;
+        }
+        sessions_native_keep(core, wp, to);
+    }
+    return true;
 }
 
 bool sessions_upgrade_restore_native(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane) {
@@ -1414,7 +1445,12 @@ bool sessions_upgrade_restore_native(struct sessions_core *core, struct vt_wire_
             return false;
         }
     }
-    return true;
+    // None from a build before it was carried.
+    if (vt_wire_left(o) < 4) {
+        return true;
+    }
+    str typed = vt_wire_get_data(o);
+    return !o->error && upgr_read_typed(core, wp, typed);
 }
 
 // upgrade_save_pane: one pane's record, its terminal copied into the new build's process.

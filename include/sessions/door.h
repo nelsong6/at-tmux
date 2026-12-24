@@ -16,6 +16,9 @@ struct lang_door *sessions_door(struct sessions_core *core);
 // registered, each is freed unanswered, and a channel opened is ended. The server's loop calls it
 // every pass.
 void sessions_door_run(struct sessions_core *core);
+// The records of the channels of kind that wait, handed to its handler, and nothing else that waits run, which is
+// lost: a process's last act, its successor holding all.
+void sessions_door_run_records(struct sessions_core *core, enum lang_channel_kind kind);
 // A line to the loop that any thread may hold (ORD-658): an app's thread posts a call through it,
 // to run on the loop at a later pass, as an envelope would. It is counted apart from the core, so a
 // thread that outlives the core posts into nothing rather than into freed memory. Made on the

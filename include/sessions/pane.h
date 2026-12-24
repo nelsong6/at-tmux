@@ -99,7 +99,7 @@ struct sessions_pane {
     uint64_t native_world;
     uint32_t native_channel;
     // What was typed and pasted while its app runs with no channel yet (starting, or between two), sent once it
-    // opens one.
+    // opens one; and all it is to be told while a move holds the apps (held.h), sent once they run again.
     struct lang_to_pane **typed_ahead;
     size_t ntyped_ahead;
     size_t typed_ahead_cap;
