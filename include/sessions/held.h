@@ -40,9 +40,9 @@ void sessions_held_keep(struct sessions_core *core, uint32_t client, str record)
 // A window has attached: given what the old build's window had read, if the apps run.
 void sessions_held_attached(struct sessions_core *core, uint32_t client);
 
-// The old build's last act: what its window sent that the loop hasn't taken yet, taken, and all that is kept of the
-// window's, appended to w and forgotten. False when there was nothing.
-bool sessions_held_last(struct sessions_core *core, struct buf *w);
+// The old build's last act: its window goes from the screen, so that what is typed next is the new one's, then what it
+// sent that the loop hasn't taken yet is taken, and all that is kept of the window's appended to w.
+void sessions_held_last(struct sessions_core *core, struct buf *w);
 // The new build: what those were, however many the old one said, one after the other.
 void sessions_held_carried(struct sessions_core *core, str said);
 

@@ -92,15 +92,16 @@ void sessions_held_end(struct sessions_core *core) {
     held_give(core, &h->typed, nullptr);
 }
 
-bool sessions_held_last(struct sessions_core *core, struct buf *w) {
+void sessions_held_last(struct sessions_core *core, struct buf *w) {
+    if (core->registry->window_leave != nullptr) {
+        core->registry->window_leave();
+    }
     sessions_door_run_records(core, lang_channel_window);
     struct sessions_held_list *l = &held_of(core)->typed;
-    const bool any = l->len != 0;
     for (size_t i = 0; i < l->len; i++) {
         vt_wire_put_data(w, buf_str(&l->items[i].record));
     }
     held_clear(core->a, l);
-    return any;
 }
 
 void sessions_held_carried(struct sessions_core *core, str said) {
