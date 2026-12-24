@@ -40,6 +40,8 @@ void sessions_input_pane_draw(struct sessions_core *core, uint32_t pane, const s
 // Takes a native pane's picture off its screen (ImageDrop, native.h).
 void sessions_input_pane_drop_image(struct sessions_core *core, uint32_t pane, uint32_t id);
 void sessions_input_pane_title(struct sessions_core *core, uint32_t pane, str title);
+// The folder a native pane's shell is in, as OSC 7 says a program's.
+void sessions_input_pane_folder(struct sessions_core *core, uint32_t pane, str folder);
 
 // A new parser for a pane (input_init).
 struct vt_input_parser *sessions_input_parser_new(struct sessions_core *core, uint32_t pane);
