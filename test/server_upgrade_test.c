@@ -309,9 +309,12 @@ TEST(what_is_typed_in_a_move_goes_where_it_was_typed) {
     sessions_held_begin(core);
     sessions_held_keep(core, window, STR("q"));
     CHECK(sessions_pane_copy_mode_enter(core, 0, 0, false, false));
-    app_heard(core, &app); // copy mode asks it for its lines
     sessions_held_end(core);
-    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 0U);
+    // It is sent what copy mode asked it meanwhile, its lines, and no key.
+    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 1U);
+    struct lang_to_pane *to = app_hears(app.channel);
+    EXPECT(to != nullptr && lang_to_pane_get_key(to) == nullptr);
+    lang_free(core->a, &lang_to_pane_desc, to);
     EXPECT_EQ(p->nmodes, 1U);
 
     app_drop(core, &app);
