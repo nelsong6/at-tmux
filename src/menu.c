@@ -21,6 +21,8 @@
 #include "sessions/tty.h"
 #include "sessions/ui.h"
 
+#include "platform/core.h"
+
 // --- Menus --------------------------------------------------------------------------------------
 
 void sessions_menu_init(struct sessions_menu *m, struct allocator *a, str title) {
