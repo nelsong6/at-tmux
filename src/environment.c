@@ -173,8 +173,8 @@ void sessions_environment_log(const struct sessions_environment *env, const char
     for (size_t i = 0; i < vt_map_count(&env->vars); i++) {
         const struct sessions_environment_entry *e = vt_map_at(&env->vars, i);
         if (e->has_value && e->name.len != 0) {
-            sessions_log_debug("%s%.*s=%.*s", prefix, (int)e->name.len, e->name.ptr, (int)e->value.len,
-                               e->value.ptr);
+            // Its name alone: a value may be a key.
+            sessions_log_debug("%s%.*s", prefix, (int)e->name.len, e->name.ptr);
         }
     }
 }

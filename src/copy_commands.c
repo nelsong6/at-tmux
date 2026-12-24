@@ -944,8 +944,7 @@ static enum sessions_copy_outcome copy_cmd_incremental(struct sessions_copy_mode
     (void)copy_cmd_arg(cs, 0, &arg0);
     enum sessions_copy_outcome action = SESSIONS_COPY_NOTHING;
     c->timeout = false;
-    sessions_log_debug("window_copy_cmd_search_%s_incremental: %.*s", forward ? "forward" : "backward",
-                       (int)arg0.len, arg0.ptr);
+    sessions_log_debug("window_copy_cmd_search_%s_incremental: %zu bytes", forward ? "forward" : "backward", arg0.len);
 
     size_t first = copy_cmd_first_char_len(arg0);
     char prefix = first == 1 ? arg0.ptr[0] : '\0';
