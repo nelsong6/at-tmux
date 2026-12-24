@@ -311,7 +311,17 @@ static void buffer_cmd_paste_do(struct sessions_core *core, uint32_t pane, const
     buf_init(&name, core->a);
     buf_put(&name, buf_str(&pb->name));
     const struct sessions_pane *wp = sessions_core_pane(core, pane);
-    if ((wp->flags & SESSIONS_PANE_INPUTOFF) == 0) {
+    if ((wp->flags & SESSIONS_PANE_INPUTOFF) == 0 && wp->native) {
+        // An app of ix's has no terminal to read: it takes the paste whole, its lines as they are, as the clipboard's.
+        struct buf bytes;
+        buf_init(&bytes, core->a);
+        sessions_commands_paste_bytes(buf_str(&pb->data), str_eq(separator, STR("\r")) ? STR("\n") : separator, false,
+                                      &bytes);
+        if (sessions_pane_has_terminal(wp)) {
+            sessions_native_paste(core, pane, buf_str(&bytes));
+        }
+        buf_drop(&bytes);
+    } else if ((wp->flags & SESSIONS_PANE_INPUTOFF) == 0) {
         // The screen it shows: a mode's, or the program's own.
         uint32_t mode = wp->nmodes != 0 ? sessions_mode_screen(wp->modes[0])->mode : wp->base.mode;
         bool bracket = bracketed && (mode & VT_MODE_BRACKETPASTE) != 0;

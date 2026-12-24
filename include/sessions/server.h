@@ -26,6 +26,8 @@ struct sessions_start_options;
 // The clients' protocol (PROTOCOL_VERSION), which a move's frame still carries and the new build
 // checks (ix/move's conductor): 8, as the command line's wire had it. That wire is gone; the number
 // stays so a move between builds before and after it arrives, until the move stops carrying it.
+// Raising it cuts off every PC with an older ix, which then can't hand over to this one: leave it, as nothing speaks that
+// protocol any more.
 #define SESSIONS_PROTOCOL_VERSION 8u
 
 // A client's flags (CLIENT_*). Control mode's went with it (SES-1020): 0x2000 (-C), 0x4000 (-CC),
