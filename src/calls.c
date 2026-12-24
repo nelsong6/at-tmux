@@ -504,6 +504,8 @@ static void option_set_work(struct sessions_core *core, void *data) {
         buf_drop(&text);
     }
     sessions_options_change_end(core);
+    // A pane's marks say what it comes back as (a Claude window's session).
+    sessions_restore_set_changed(core);
 }
 
 enum status sessions_call_option_set(struct sessions_door_line *line, const struct sessions_call_option_at *at,
@@ -607,6 +609,7 @@ static void pane_respawn_work(struct sessions_core *core, void *data) {
     if (pane_here(core, c) && sessions_pane_respawn(core, nullptr, c->pane, c->program, c->native, &why) != status_ok) {
         calls_fail(&c->done, sessions_call_failed, error_text(&why));
     }
+    sessions_restore_set_changed(core);
 }
 
 enum status sessions_call_pane_respawn(struct sessions_door_line *line, uint32_t pane,
@@ -622,6 +625,7 @@ static void pane_exec_work(struct sessions_core *core, void *data) {
     if (pane_here(core, c) && sessions_pane_exec(core, c->pane, c->program, c->umask, &why) != status_ok) {
         calls_fail(&c->done, sessions_call_failed, error_text(&why));
     }
+    sessions_restore_set_changed(core);
 }
 
 enum status sessions_call_pane_exec(struct sessions_door_line *line, uint32_t pane, const struct lang_program *program,
@@ -636,6 +640,7 @@ static void pane_run_work(struct sessions_core *core, void *data) {
     if (pane_here(core, c) && sessions_pane_respawn_run(core, c->pane, c->run, &why) != status_ok) {
         calls_fail(&c->done, sessions_call_failed, error_text(&why));
     }
+    sessions_restore_set_changed(core);
 }
 
 enum status sessions_call_pane_run(struct sessions_door_line *line, uint32_t pane, const struct lang_app_run *run,
