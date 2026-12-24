@@ -346,6 +346,9 @@ static const struct sessions_run_outlet server_outlet = {
 // The server's start (server_start): the socket (or the move's), the loop, and the end. Its exit
 // status.
 static int32_t server_start(struct sessions_start_options *o, str path) {
+    // A reader that is gone is an error of the write, never the server's end. systemd starts ix so; a server started by a
+    // move has the signal's own way back (platform_signal_child_defaults), and its end by it counts for systemd as a clean one.
+    platform_signal_ignore(PLATFORM_SIGPIPE);
     sessions_log_set_socket(path);
     sessions_log_set_crash_hook(server_crashed);
     struct sessions_core *core = sessions_core_new(alloc_heap());
