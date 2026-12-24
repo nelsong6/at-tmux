@@ -76,6 +76,38 @@ TEST(screens_round_trip) {
     buf_drop(&w);
 }
 
+// What 1.0.235 handed over: session main with the tabs edit (panes 1 and 2) and build (3, an app's), each with two lines written.
+// It is a build's own bytes, kept as they came: never make them anew by today's code. Where it no longer reads, no PC with an ix
+// of then can move to this one: read what is new only while vt_wire_left says it is there (upgr_read_typed's place shows how).
+static const char state_of_235[] = {
+#embed "state-1.0.235.bin"
+};
+
+TEST(an_older_builds_state_is_taken_over) {
+    struct sessions_core *core = world_core();
+    const struct sessions_handover_part *part = &core->restore->upgrade.sessions_part;
+    struct vt_wire_reader r = vt_wire_reader_init((str){state_of_235, sizeof state_of_235});
+    struct error err;
+    if (part->oldest > 2 || part->restore(core, part->self, &r, 2, &err) != status_ok) {
+        fault("1.0.235's state isn't taken over: %.*s", (int)error_text(&err).len, error_text(&err).ptr);
+    }
+    CHECK_EQ(vt_wire_left(&r), 0);
+    CHECK_STR_EQ(buf_str(&sessions_core_session(core, 1)->name), STR("main"));
+    CHECK_STR_EQ(buf_str(&sessions_core_tab(core, 1)->name), STR("edit"));
+    CHECK_STR_EQ(buf_str(&sessions_core_tab(core, 2)->name), STR("build"));
+    const struct sessions_tab *edit = sessions_core_tab(core, 1);
+    CHECK(edit->sx == 80 && edit->sy == 24 && edit->panes.len == 2 && edit->active == 1);
+    CHECK_EQ(sessions_core_session(core, 1)->current, 2);
+    for (uint32_t p = 1; p <= 3; p++) {
+        const struct sessions_pane *pane = sessions_core_pane(core, p);
+        struct vt_grid_cell gc;
+        vt_grid_get_cell(&pane->base.grid, 5, 0, &gc); // "pane 1"
+        CHECK_EQ(gc.data.data[0], '0' + p);
+        CHECK_EQ(pane->native, p == 3);
+    }
+    sessions_core_drop(core);
+}
+
 // --- What is typed meanwhile ---------------------------------------------------------------------
 
 // The app's next record from the core, already sent (none waits): nullptr once the channel ended.
