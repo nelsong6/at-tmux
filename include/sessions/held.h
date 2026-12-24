@@ -16,7 +16,7 @@
 
 struct sessions_core;
 
-// What has a window's keys: its tab's pane, or a menu, a popup or a question over it.
+// What has a window's keys: its tab's pane, or a menu, a popup, a question or a mode (copy mode) over it.
 struct sessions_held_front {
     bool has_pane;
     bool over;
@@ -39,6 +39,7 @@ struct sessions_held_record {
 // The core's (restore.h's sessions_restore_state).
 struct sessions_held {
     bool on;
+    uint32_t begun; // how often it was
     bool giving;
     struct sessions_held_record *items; // those before given are acted on
     size_t given;
@@ -53,6 +54,9 @@ void sessions_held_begin(struct sessions_core *core);
 bool sessions_held_on(const struct sessions_core *core);
 // The apps run again: given what was kept, in order. What waits for a window waits 5 s at most. Nothing when it isn't on.
 void sessions_held_end(struct sessions_core *core);
+// The same at a later pass of the loop, once what waits at the core's door is kept, and after that what the other build
+// said (sessions_held_last's). A hold begun again meanwhile has it all, and goes on.
+void sessions_held_end_after(struct sessions_core *core, str said);
 void sessions_held_late(struct sessions_core *core);
 // The window's record of client, kept: the registry's held_input acts on it later.
 void sessions_held_keep(struct sessions_core *core, uint32_t client, str record);

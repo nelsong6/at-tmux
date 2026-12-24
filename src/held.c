@@ -8,6 +8,7 @@
 #include "sessions/key_bindings.h"
 #include "sessions/log.h"
 #include "sessions/native.h"
+#include "sessions/pane.h"
 #include "sessions/registry.h"
 #include "sessions/restore.h"
 #include "sessions/session.h"
@@ -55,6 +56,7 @@ void sessions_held_drop(struct allocator *a, struct sessions_held *h) {
 
 void sessions_held_begin(struct sessions_core *core) {
     held_of(core)->on = true;
+    held_of(core)->begun++;
 }
 
 bool sessions_held_on(const struct sessions_core *core) {
@@ -70,7 +72,9 @@ static struct sessions_held_front held_front(const struct sessions_core *core, u
     const struct sessions_tab *t =
         s != nullptr && sessions_session_current_tab(s, &tab) ? sessions_core_tab(core, tab) : nullptr;
     f.has_pane = t != nullptr && sessions_tab_active_pane(t, &f.pane);
-    f.over = c != nullptr && (sessions_client_has_overlay(c) || sessions_status_prompt_active(core, client));
+    const struct sessions_pane *p = f.has_pane ? sessions_core_pane(core, f.pane) : nullptr;
+    f.over = (p != nullptr && p->nmodes != 0) ||
+             (c != nullptr && (sessions_client_has_overlay(c) || sessions_status_prompt_active(core, client)));
     return f;
 }
 
@@ -182,6 +186,33 @@ void sessions_held_end(struct sessions_core *core) {
             core->reactor,
             sessions_source_encode((struct sessions_source){SESSIONS_SOURCE_TIMER, SESSIONS_TIMER_HELD, 0}), HELD_WAITS_MS);
     }
+}
+
+struct held_ending {
+    uint32_t begun;
+    struct buf said;
+};
+
+static void held_end_posted(struct sessions_core *core, void *data) {
+    struct held_ending *e = data;
+    sessions_held_carried(core, buf_str(&e->said), false);
+    if (e->begun == held_of(core)->begun) {
+        sessions_held_end(core);
+    }
+    buf_drop(&e->said);
+    ALLOC_DROP(core->a, e, 1);
+}
+
+void sessions_held_end_after(struct sessions_core *core, str said) {
+    struct held_ending *e = ALLOC(core->a, struct held_ending, 1);
+    e->begun = held_of(core)->begun;
+    buf_init(&e->said, core->a);
+    buf_put(&e->said, said);
+    struct sessions_door_line *line = sessions_door_line(core, core->a);
+    if (!sessions_door_line_call(line, held_end_posted, e)) {
+        held_end_posted(core, e); // the door has closed: nothing waits there
+    }
+    sessions_door_line_free(line);
 }
 
 void sessions_held_late(struct sessions_core *core) {

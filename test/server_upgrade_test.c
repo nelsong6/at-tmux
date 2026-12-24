@@ -302,6 +302,20 @@ TEST(what_is_typed_in_a_move_goes_where_it_was_typed) {
     sessions_held_end(core);
     EXPECT_EQ(lang_outlet_queued(p->native_outlet), 1U);
     EXPECT_EQ(other->ntyped_ahead, 0U);
+    app_heard(core, &app);
+
+    // Nor to copy mode, come over that program since.
+    (void)sessions_session_set_current(core, 0, &first);
+    sessions_held_begin(core);
+    sessions_held_keep(core, window, STR("q"));
+    CHECK(sessions_pane_copy_mode_enter(core, 0, 0, false, false));
+    sessions_held_end(core);
+    // It is sent what copy mode asked it meanwhile, its lines, and no key.
+    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 1U);
+    struct lang_to_pane *to = app_hears(app.channel);
+    EXPECT(to != nullptr && lang_to_pane_get_key(to) == nullptr);
+    lang_free(core->a, &lang_to_pane_desc, to);
+    EXPECT_EQ(p->nmodes, 1U);
 
     app_drop(core, &app);
     sessions_core_drop(core);
@@ -334,6 +348,66 @@ TEST(a_notice_takes_no_running_text) {
     EXPECT_EQ(menu_answers, 1U);
     app_drop(core, &app);
     sessions_core_drop(core);
+
+// A window's link of the test's: each record is a key 'o'.
+static struct lang_outlet *there_outlet;
+static uint32_t there_client;
+
+static void there_envelope(struct sessions_core *core, struct lang_envelope *e) {
+    if (lang_envelope_step(e) == lang_channel_opened) {
+        there_outlet = lang_envelope_outlet(e);
+    } else if (lang_envelope_step(e) == lang_channel_record) {
+        if (sessions_held_on(core)) {
+            sessions_held_keep(core, there_client, STR("o"));
+        } else {
+            held_types(core, there_client, STR("o"), nullptr);
+        }
+    } else if (lang_envelope_step(e) == lang_channel_closed) {
+        lang_outlet_free(there_outlet);
+    }
+    lang_envelope_free(e);
+}
+
+// A new build that can't take over gives back what was typed in its window: what was typed at the old one before that may
+// still wait at the door, and comes first.
+TEST(a_refusing_builds_text_comes_after_what_was_typed_before) {
+    buf_init(&held_given, alloc_heap());
+    struct sessions_core *was = native_world(), *is = native_world();
+    was->registry->held_input = is->registry->held_input = held_types;
+    sessions_registry_channel(was->registry,
+                              (struct sessions_registry_channel){.kind = lang_channel_window, .envelope = there_envelope});
+    there_client = held_opens(was, false);
+    const uint32_t there = held_opens(is, false);
+    struct lang_world *w = nullptr;
+    struct lang_channel *ch = nullptr;
+    struct lang_world_error werr;
+    CHECK(lang_world_in_process(was->a, sessions_door(was), &(struct lang_app_caller){}, &w, &werr) == status_ok);
+    CHECK(lang_world_channel(w, lang_channel_window, &ch, &werr) == status_ok);
+    sessions_door_run(was);
+
+    sessions_held_begin(was);
+    sessions_held_begin(is);
+    // The loop is in the hand-over: this waits at the door.
+    struct lang_focus any = {.focused = true};
+    struct lang_from_window m = {};
+    lang_from_window_set_focus(&m, &any);
+    CHECK(lang_channel_send(ch, &m));
+    // Then the new window has the keys, and its build refuses.
+    sessions_held_keep(is, there, STR("n"));
+    struct buf last;
+    buf_init(&last, was->a);
+    sessions_held_last(is, &last);
+    sessions_held_end_after(was, buf_str(&last));
+    sessions_door_run(was);
+    CHECK_STR_EQ(buf_str(&held_given), STR("o n "));
+
+    buf_drop(&last);
+    lang_channel_free(ch);
+    sessions_door_run(was);
+    lang_world_free(w);
+    sessions_core_drop(was);
+    sessions_core_drop(is);
+    buf_drop(&held_given);
 }
 
 #ifdef _WIN32
