@@ -105,6 +105,15 @@ static void server_upcall_crashed(const struct platform_crash_facts *facts) {
     server_crashed(str_from(facts->what));
 }
 
+static void server_upcall_not_opened(str target, str why) {
+    struct buf text;
+    buf_init(&text, alloc_heap());
+    // Why comes first: a long link would push it off the line.
+    buf_format(&text, "not opened, %.*s: %.*s", (int)why.len, why.ptr, (int)target.len, target.ptr);
+    sessions_outside_say(buf_str(&text));
+    buf_drop(&text);
+}
+
 static void server_upcall_fields(enum logline_level level, str message, const struct platform_log_field *fields,
                                  size_t count) {
     // platform's fields are logline's: key and value.
@@ -128,6 +137,7 @@ static void server_platform_upcalls(void) {
         .log_level = server_upcall_level,
         .fatal = server_upcall_fatal,
         .crashed = server_upcall_crashed,
+        .not_opened = server_upcall_not_opened,
     };
     platform_set_upcalls(&calls);
     platform_crash_install();
@@ -364,6 +374,7 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
         server_register(core);
     }
     sessions_runs_set_outlet(core, &server_outlet);
+    sessions_outside_say_begin(core);
     server_init(core);
     // The world's built-in bindings, kept as each table's defaults (key_bindings_init, before a
     // handover is read or a client comes).
@@ -413,6 +424,7 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
         error_set(&err, "%.*s\n", (int)cause.len, cause.ptr);
         (void)platform_stderr_write(error_text(&err), &err);
         buf_drop(&cause);
+        sessions_outside_say_end();
         sessions_core_drop(core);
         return 1;
     }
@@ -476,6 +488,7 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
     // Why it ended, as the C's EVENT_SERVER_ENDING text: what flight's line says.
     ending.server_ending.why = s->exit ? STR("told to exit") : STR("its last session closed");
     sessions_core_raise(core, &ending);
+    sessions_outside_say_end();
     sessions_core_drop(core);
     return 0;
 }

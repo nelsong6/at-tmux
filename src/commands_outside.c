@@ -21,16 +21,19 @@
 
 #include "sessions/command.h"
 #include "sessions/core.h"
+#include "sessions/door.h"
 #include "sessions/format_time.h"
 #include "sessions/pane.h"
 #include "sessions/query.h"
 #include "sessions/registry.h"
+#include "sessions/status.h"
 
 #include "platform/core.h"
 #include "platform/file.h"
 #include "platform/jobs.h"
 #include "platform/process.h"
 #include "platform/text.h"
+#include "platform/thread.h"
 
 // ---- names
 
@@ -326,6 +329,48 @@ enum status sessions_outside_open(str target, const str *args, size_t count, str
         return status_failed;
     }
     return status_ok;
+}
+
+static struct platform_mutex outside_lock = PLATFORM_MUTEX_INIT;
+static struct sessions_door_line *outside_line;
+
+static void outside_shown(struct sessions_core *core, void *data) {
+    struct buf *text = data;
+    uint32_t client;
+    bool shown = sessions_find_best_client(core, nullptr, &client);
+    sessions_status_message_set_for(core, shown ? &client : nullptr, -1, true, false, false, buf_str(text));
+    buf_drop(text);
+    ALLOC_DROP(alloc_heap(), text, 1);
+}
+
+void sessions_outside_say(str said) {
+    struct buf *text = ALLOC(alloc_heap(), struct buf, 1);
+    buf_init(text, alloc_heap());
+    buf_put(text, said);
+    platform_mutex_lock(&outside_lock);
+    bool told = outside_line != nullptr && sessions_door_line_call(outside_line, outside_shown, text);
+    platform_mutex_unlock(&outside_lock);
+    if (!told) {
+        buf_drop(text);
+        ALLOC_DROP(alloc_heap(), text, 1);
+    }
+}
+
+void sessions_outside_say_begin(struct sessions_core *core) {
+    struct sessions_door_line *line = sessions_door_line(core, alloc_heap());
+    platform_mutex_lock(&outside_lock);
+    struct sessions_door_line *before = outside_line;
+    outside_line = line;
+    platform_mutex_unlock(&outside_lock);
+    sessions_door_line_free(before);
+}
+
+void sessions_outside_say_end(void) {
+    platform_mutex_lock(&outside_lock);
+    struct sessions_door_line *line = outside_line;
+    outside_line = nullptr;
+    platform_mutex_unlock(&outside_lock);
+    sessions_door_line_free(line);
 }
 
 static enum sessions_cmd_result outside_open(struct sessions_core *core, struct sessions_sink *sink,

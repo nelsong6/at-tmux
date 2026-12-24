@@ -605,6 +605,12 @@ bool sessions_outside_is_link(str target);
 // A file, folder or link handed to the OS with its arguments, started in dir (outside open's work), never the world's
 // own file; failed with why. On any thread: it asks nothing of the core.
 STATUS enum status sessions_outside_open(str target, const str *args, size_t count, str dir, struct error *err);
+// Shows text on the status line: why something wasn't opened, for a caller with nobody waiting for its answer and for what
+// the desktop refuses later. On any thread; nothing before sessions_outside_say_begin or after its end.
+void sessions_outside_say(str text);
+// On the loop's thread: as the server starts, and before the core goes.
+void sessions_outside_say_begin(struct sessions_core *core);
+void sessions_outside_say_end(void);
 // The world's processes which says (role processes' work: by pid, holder, pane, only the running), each appended to
 // out as a record made from a. On the core's thread. Only on Windows so far: elsewhere none.
 void sessions_outside_processes(struct sessions_core *core, struct allocator *a, const struct lang_role_processes *which,
