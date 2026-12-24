@@ -7,9 +7,9 @@
 //
 // - `role processes`: every process recorded (-r a holder's name, -p a pid, -t a pane, -R only
 //   the running), a line each: its holder and pane, pid and parent, when it started and ended
-//   (with its exit) or that it runs, and what it ran.
+//   (with its exit) or that it runs, and what it ran. On Linux only what runs now is recorded.
 // - `role usage`: a line a job: its CPU time, memory now and at its peak, and how many processes it
-//   runs now and has ever run.
+//   runs now and has ever run (on Linux memory and processes only now).
 // - `outside open`: hands a file, folder or link to the OS (platform_open_outside), never the
 //   world's own file, which a role is started from by the role call.
 //
@@ -93,7 +93,6 @@ bool sessions_outside_is_link(str target) {
 
 // ---- holders
 
-#ifdef _WIN32
 // The role a pane's program is, appended to role.
 static void outside_pane_role(const struct sessions_core *core, uint32_t pane, struct buf *role) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
@@ -148,13 +147,11 @@ static void outside_clock(int64_t ms, struct buf *out) {
     struct sessions_tm tm = sessions_localtime(s);
     sessions_strftime(STR("%H:%M:%S"), &tm, out);
 }
-#endif
 
 // ---- role processes, role usage
 
 void sessions_outside_processes(struct sessions_core *core, struct allocator *a, const struct lang_role_processes *which,
                                 struct lang_processes *out) {
-#ifdef _WIN32
     struct platform_world_processes list;
     platform_jobs_processes(core->a, &list);
     struct platform_outsider_starts starts;
@@ -190,17 +187,10 @@ void sessions_outside_processes(struct sessions_core *core, struct allocator *a,
     buf_drop(&role);
     platform_outsider_starts_drop(&starts);
     platform_world_processes_drop(&list);
-#else
-    (void)core;
-    (void)a;
-    (void)which;
-    (void)out;
-#endif
 }
 
 static enum sessions_cmd_result outside_processes(struct sessions_core *core, struct sessions_sink *sink,
                                                   const struct lang_request *request) {
-#ifdef _WIN32
     const struct lang_role_processes *req = lang_request_get_role_processes(request);
     if (req == nullptr) {
         return SESSIONS_CMD_ERROR;
@@ -233,18 +223,11 @@ static enum sessions_cmd_result outside_processes(struct sessions_core *core, st
     buf_drop(&line);
     lang_free(a, &lang_processes_desc, m);
     return SESSIONS_CMD_NORMAL;
-#else
-    (void)core;
-    (void)request;
-    sessions_sink_fail(sink, STR("the world reads its processes from its jobs, which are only on Windows so far"));
-    return SESSIONS_CMD_ERROR;
-#endif
 }
 
 static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct sessions_sink *sink,
                                               const struct lang_request *request) {
     (void)request;
-#ifdef _WIN32
     struct allocator *a = core->a;
     struct platform_world_usage *list = nullptr;
     size_t count = 0;
@@ -263,10 +246,15 @@ static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct
         str shown = role.len == 0 ? STR("-") : buf_str(&role);
         buf_clear(&line);
         buf_format(&line,
-                   "%.*s pid %" PRIu32 ": cpu %" PRId64 " ms, memory %" PRIu64 " KB (peak %" PRIu64 " KB), %" PRIu32
-                   " running of %" PRIu32 " started",
-                   (int)shown.len, shown.ptr, wu->owner, wu->cpu_ms, wu->memory / 1024, wu->peak / 1024, wu->running,
-                   wu->started);
+                   "%.*s pid %" PRIu32 ": cpu %" PRId64 " ms, memory %" PRIu64 " KB",
+                   (int)shown.len, shown.ptr, wu->owner, wu->cpu_ms, wu->memory / 1024);
+        if (wu->peak > 0) {
+            buf_format(&line, " (peak %" PRIu64 " KB)", wu->peak / 1024);
+        }
+        buf_format(&line, ", %" PRIu32 " running", wu->running);
+        if (wu->started > 0) {
+            buf_format(&line, " of %" PRIu32 " started", wu->started);
+        }
         sessions_sink_print(sink, buf_str(&line));
     }
     buf_drop(&line);
@@ -277,12 +265,6 @@ static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct
         ALLOC_DROP(a, list, count > 0 ? count : 1);
     }
     return SESSIONS_CMD_NORMAL;
-#else
-    (void)core;
-    sessions_sink_fail(sink,
-                       STR("the world reads what its roles use from their jobs, which are only on Windows so far"));
-    return SESSIONS_CMD_ERROR;
-#endif
 }
 
 // ---- outside open
