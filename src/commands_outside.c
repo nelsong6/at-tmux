@@ -9,7 +9,7 @@
 //   the running), a line each: its holder and pane, pid and parent, when it started and ended
 //   (with its exit) or that it runs, and what it ran. On Linux only what runs now is recorded.
 // - `role usage`: a line a job: its CPU time, memory now and at its peak, and how many processes it
-//   runs now and has ever run (on Linux only now).
+//   runs now and has ever run (on Linux memory and processes only now).
 // - `outside open`: hands a file, folder or link to the OS (platform_open_outside), never the
 //   world's own file, which a role is started from by the role call.
 //
@@ -246,9 +246,12 @@ static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct
         str shown = role.len == 0 ? STR("-") : buf_str(&role);
         buf_clear(&line);
         buf_format(&line,
-                   "%.*s pid %" PRIu32 ": cpu %" PRId64 " ms, memory %" PRIu64 " KB (peak %" PRIu64 " KB), %" PRIu32
-                   " running",
-                   (int)shown.len, shown.ptr, wu->owner, wu->cpu_ms, wu->memory / 1024, wu->peak / 1024, wu->running);
+                   "%.*s pid %" PRIu32 ": cpu %" PRId64 " ms, memory %" PRIu64 " KB",
+                   (int)shown.len, shown.ptr, wu->owner, wu->cpu_ms, wu->memory / 1024);
+        if (wu->peak > 0) {
+            buf_format(&line, " (peak %" PRIu64 " KB)", wu->peak / 1024);
+        }
+        buf_format(&line, ", %" PRIu32 " running", wu->running);
         if (wu->started > 0) {
             buf_format(&line, " of %" PRIu32 " started", wu->started);
         }
