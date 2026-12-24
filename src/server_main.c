@@ -720,6 +720,8 @@ bool sessions_server_loop(struct sessions_core *core) {
     sessions_log_raise_errors(core);
     // A time format strftime couldn't expand, said once in the messages (win32-strftime.sh).
     sessions_format_take_reports(server_take_report, core);
+    // An app that has its older save from home again: where what it saved meanwhile is.
+    save_told_take(server_take_report, core);
     sessions_client_free_unreferenced(core);
 
     struct sessions_place server = {SESSIONS_PLACE_SERVER, 0};
