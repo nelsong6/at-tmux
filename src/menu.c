@@ -973,7 +973,7 @@ static void menu_centred_answer_drop(struct allocator *a, void *data) {
 bool sessions_menu_centred(struct sessions_core *core, uint32_t client, str title, bool passes,
                            const struct sessions_client_menu_line *lines, size_t count,
                            sessions_client_menu_choice *choice, void *data) {
-    const struct sessions_client *cl = sessions_core_client(core, client);
+    struct sessions_client *cl = sessions_core_client(core, client);
     if (cl == nullptr) {
         return false;
     }
@@ -982,6 +982,9 @@ bool sessions_menu_centred(struct sessions_core *core, uint32_t client, str titl
     for (size_t i = 0; i < count; i++) {
         platform_key_code key = menu_key_of(lines[i].has_key, lines[i].key);
         sessions_menu_add(&m, lines[i].has_name ? &lines[i].name : nullptr, key, nullptr, cl->tty->sx);
+    }
+    if (passes) {
+        cl->typed_at = platform_timer_ms(); // a key pressed just as it opens isn't an answer
     }
     struct menu_centred_answer *ans = ALLOC(core->a, struct menu_centred_answer, 1);
     *ans = (struct menu_centred_answer){.choice = choice, .data = data};

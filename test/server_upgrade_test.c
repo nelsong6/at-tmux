@@ -324,7 +324,7 @@ TEST(what_is_typed_in_a_move_goes_where_it_was_typed) {
 }
 
 // The notice of a move comes up over a program he types in: running text goes on to that program, its Enter too, and
-// only an Enter after a pause answers.
+// only an Enter after a pause answers, none pressed just as the notice opens.
 TEST(a_notice_takes_no_running_text) {
     struct sessions_core *core = native_world();
     struct app app;
@@ -336,6 +336,9 @@ TEST(a_notice_takes_no_running_text) {
         {.name = STR("Move now"), .has_name = true, .key = STR("Enter"), .has_key = true}};
     menu_answers = 0;
     CHECK(sessions_menu_centred(core, window, STR("notice"), true, lines, 1, menu_answered, nullptr));
+    sessions_client_fire_key(core, window, PLATFORM_C0_CR, STR(""));
+    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 1U);
+    app_heard(core, &app);
     sessions_client_fire_key(core, window, 'b', STR("b"));
     sessions_client_paste(core, window, STR("c"));
     sessions_client_fire_key(core, window, PLATFORM_C0_CR, STR(""));
