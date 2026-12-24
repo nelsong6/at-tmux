@@ -85,6 +85,8 @@ struct sessions_client {
     uint64_t last_activity_time;
     int64_t activity_wall;
     uint64_t last_key;
+    // Its last key or paste, whoever took it; 0 for none.
+    uint64_t typed_at;
     // A key table held until modifiers are released, and what then runs (nullptr for none).
     uint64_t hold_modifiers;
     struct sessions_actions *hold_release;
@@ -177,6 +179,9 @@ struct sessions_overlay_ops {
     // A key: 0 keeps it, 1 closes it, anything else passes the key on (overlay_key); nullptr
     // passes every key on.
     int (*key)(struct sessions_core *core, uint32_t client, void *data, const struct sessions_client_key *event);
+    // Whether key (a paste's too) is for what is under it, which stays as it is; typing: he typed less than
+    // SESSIONS_TYPING_MS before it. nullptr: never.
+    bool (*passes)(const void *data, platform_key_code key, bool typing);
     // It follows a resize (overlay_resize); nullptr for one that is closed instead.
     void (*resize)(struct sessions_core *core, uint32_t client, void *data);
     // It is closed (overlay_free); nullptr for nothing to do.
@@ -281,6 +286,12 @@ void sessions_client_window_mouse(struct sessions_core *core, uint32_t client,
                                   const struct sessions_client_window_mouse *cm);
 // A window's paste, bracketed into its current pane (client_paste).
 void sessions_client_paste(struct sessions_core *core, uint32_t client, str bytes);
+// What he types within this of the last is running text.
+#define SESSIONS_TYPING_MS 2000U
+// How long ago he last typed in any window; UINT64_MAX for never.
+uint64_t sessions_typed_ago(const struct sessions_core *core);
+// client is typed in now, by key or paste: whether that is for what is under its overlay.
+bool sessions_client_types(struct sessions_client *c, platform_key_code key);
 // To pane, whatever is in front.
 void sessions_client_paste_at(struct sessions_core *core, uint32_t client, uint32_t pane, str bytes);
 // client's key to pane, whatever is in front; one that is bound or begins a binding is dropped.

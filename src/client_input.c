@@ -88,6 +88,7 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
     c = sessions_core_client(core, client);
     bool read_only = c != nullptr && sessions_client_has(c, SESSIONS_CLIENT_READONLY);
     if (!read_only) {
+        const bool passes = c != nullptr && sessions_client_types(c, key);
         if (sessions_status_message_active(core, client)) {
             if (sessions_status_message_ignore_keys(core, client)) {
                 input_taken(core, client, key, "a message");
@@ -97,7 +98,7 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
             sessions_status_message_clear(core, client);
         }
         c = sessions_core_client(core, client);
-        if (c != nullptr && c->overlay != nullptr) {
+        if (c != nullptr && c->overlay != nullptr && !passes) {
             input_taken(core, client, key, "a menu or popup");
             int result = sessions_overlay_key(core, client, event);
             if (result == 0) {
@@ -110,7 +111,9 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
                 return false;
             }
         }
-        sessions_client_clear_overlay(core, client);
+        if (!passes) {
+            sessions_client_clear_overlay(core, client);
+        }
         if (sessions_status_prompt_active(core, client)) {
             input_taken(core, client, key, "the answer line");
             if (sessions_status_prompt_key(core, client, key) == 0) {

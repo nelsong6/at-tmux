@@ -257,7 +257,7 @@ static void desktop_menu(struct sessions_core *core, platform_key_code key, cons
     const struct sessions_client_menu_line lines[] = {
         {.name = STR("One"), .has_name = true, .key = STR("Enter"), .has_key = true}};
     CHECK(client != nullptr);
-    CHECK(sessions_menu_centred(core, *client, STR("menu"), lines, 1, menu_answered, nullptr));
+    CHECK(sessions_menu_centred(core, *client, STR("menu"), false, lines, 1, menu_answered, nullptr));
 }
 
 // What he typed at a program goes to no other, whatever came in front meanwhile: not to the menu Win opens after it, nor
@@ -306,6 +306,34 @@ TEST(what_is_typed_in_a_move_goes_where_it_was_typed) {
     app_drop(core, &app);
     sessions_core_drop(core);
     buf_drop(&held_given);
+}
+
+// The notice of a move comes up over a program he types in: running text goes on to that program, its Enter too, and
+// only an Enter after a pause answers.
+TEST(a_notice_takes_no_running_text) {
+    struct sessions_core *core = native_world();
+    struct app app;
+    app_start(core, &app);
+    const struct sessions_pane *p = sessions_core_pane(core, 0);
+    const uint32_t window = held_opens(core, false);
+    app_heard(core, &app);
+    const struct sessions_client_menu_line lines[] = {
+        {.name = STR("Move now"), .has_name = true, .key = STR("Enter"), .has_key = true}};
+    menu_answers = 0;
+    CHECK(sessions_menu_centred(core, window, STR("notice"), true, lines, 1, menu_answered, nullptr));
+    sessions_client_fire_key(core, window, 'b', STR("b"));
+    sessions_client_paste(core, window, STR("c"));
+    sessions_client_fire_key(core, window, PLATFORM_C0_CR, STR(""));
+    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 3U);
+    EXPECT_EQ(menu_answers, 0U);
+    struct sessions_client *c = sessions_core_client(core, window);
+    EXPECT(sessions_client_has_overlay(c));
+    c->typed_at = 0; // a pause
+    sessions_client_fire_key(core, window, PLATFORM_C0_CR, STR(""));
+    EXPECT_EQ(lang_outlet_queued(p->native_outlet), 3U);
+    EXPECT_EQ(menu_answers, 1U);
+    app_drop(core, &app);
+    sessions_core_drop(core);
 }
 
 #ifdef _WIN32
