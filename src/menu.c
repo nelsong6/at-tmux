@@ -1046,5 +1046,5 @@ bool sessions_menu_show(struct sessions_core *core, uint32_t client, str title, 
             sessions_action_clone(core->a, &ans->lines[i].action, &m.items[i].action);
         }
     }
-    return menu_centred_with(core, client, &m, menu_show_choice, ans, menu_show_answer_drop);
+    return menu_centred_with(core, client, &m, 0, menu_show_choice, ans, menu_show_answer_drop);
 }
