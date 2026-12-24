@@ -210,6 +210,12 @@ struct sessions_registry {
     // its kind's handler instead (channels).
     void (*envelope)(struct sessions_core *core, struct lang_envelope *e);
     SESSIONS_REGISTRY_LIST(struct sessions_registry_channel) channels;
+    // Acts on what a window's client read while a move held the apps (held.h), as the window kept it: the window
+    // link's. pane, when given, has it instead of what is in front now, if it is a paste or a key bound to nothing; the
+    // rest is dropped. nullptr: this world has no window.
+    void (*held_input)(struct sessions_core *core, uint32_t client, str record, const uint32_t *pane);
+    // This build's window goes from the screen, all that was typed at it in the door (sessions_held_last): its too.
+    void (*window_leave)(void);
     // How a native pane starts a world app in the one process (ix.exe's entry; native.h).
     struct sessions_app_starter app_starter;
     // The pane an app's client asks from (requests').

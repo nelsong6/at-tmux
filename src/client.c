@@ -345,6 +345,25 @@ int sessions_overlay_key(struct sessions_core *core, uint32_t client, const stru
     return result;
 }
 
+uint64_t sessions_typed_ago(const struct sessions_core *core) {
+    uint64_t last = 0;
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
+        last = e->client->typed_at > last ? e->client->typed_at : last;
+    }
+    return last == 0 ? UINT64_MAX : platform_timer_ms() - last;
+}
+
+bool sessions_client_types(struct sessions_client *c, platform_key_code key) {
+    const uint64_t now = platform_timer_ms();
+    const bool typing = c->typed_at != 0 && now - c->typed_at < SESSIONS_TYPING_MS;
+    if (!sessions_input_is_mouse_key(key)) {
+        c->typed_at = now;
+    }
+    return c->overlay != nullptr && c->overlay->ops->passes != nullptr &&
+           c->overlay->ops->passes(c->overlay->data, key, typing);
+}
+
 bool sessions_client_overlay_mode(struct sessions_core *core, uint32_t client, uint32_t *mode, uint32_t *cx,
                                   uint32_t *cy) {
     struct sessions_client *c = sessions_core_client(core, client);
@@ -1138,13 +1157,14 @@ void sessions_client_window_mouse(struct sessions_core *core, uint32_t client,
 }
 
 void sessions_client_paste(struct sessions_core *core, uint32_t client, str bytes) {
-    const struct sessions_client *c = sessions_core_client(core, client);
+    struct sessions_client *c = sessions_core_client(core, client);
     uint32_t w;
     // An empty paste is a paste still: a native pane reads it as "paste the clipboard's image" (ATC-129).
     if (c == nullptr || !client_current_tab(core, c, &w) || (c->flags & SESSIONS_CLIENT_READONLY) != 0) {
         return;
     }
-    if (c->overlay != nullptr) {
+    const bool passes = sessions_client_types(c, PLATFORM_KEYC_PASTE_START);
+    if (c->overlay != nullptr && !passes) {
         // As its keys do, it goes to what is over the pane, never to the pane under it.
         sessions_popup_paste(core, client, bytes);
         return;
@@ -1158,10 +1178,14 @@ void sessions_client_paste(struct sessions_core *core, uint32_t client, str byte
     if (t == nullptr || !sessions_tab_active_pane(t, &wp)) {
         return;
     }
+    sessions_client_paste_at(core, client, wp, bytes);
+}
+
+void sessions_client_paste_at(struct sessions_core *core, uint32_t client, uint32_t pane, str bytes) {
     sessions_client_update_latest(core, client);
-    sessions_pane_paste(core, wp, PLATFORM_KEYC_PASTE_START, STR("\x1b[200~"));
-    sessions_pane_paste(core, wp, PLATFORM_KEYC_NONE, bytes);
-    sessions_pane_paste(core, wp, PLATFORM_KEYC_PASTE_END, STR("\x1b[201~"));
+    sessions_pane_paste(core, pane, PLATFORM_KEYC_PASTE_START, STR("\x1b[200~"));
+    sessions_pane_paste(core, pane, PLATFORM_KEYC_NONE, bytes);
+    sessions_pane_paste(core, pane, PLATFORM_KEYC_PASTE_END, STR("\x1b[201~"));
 }
 
 void sessions_client_focus(struct sessions_core *core, uint32_t client, bool focused) {

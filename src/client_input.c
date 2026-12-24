@@ -88,6 +88,7 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
     c = sessions_core_client(core, client);
     bool read_only = c != nullptr && sessions_client_has(c, SESSIONS_CLIENT_READONLY);
     if (!read_only) {
+        const bool passes = c != nullptr && sessions_client_types(c, key);
         if (sessions_status_message_active(core, client)) {
             if (sessions_status_message_ignore_keys(core, client)) {
                 input_taken(core, client, key, "a message");
@@ -97,7 +98,7 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
             sessions_status_message_clear(core, client);
         }
         c = sessions_core_client(core, client);
-        if (c != nullptr && c->overlay != nullptr) {
+        if (c != nullptr && c->overlay != nullptr && !passes) {
             input_taken(core, client, key, "a menu or popup");
             int result = sessions_overlay_key(core, client, event);
             if (result == 0) {
@@ -110,7 +111,9 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
                 return false;
             }
         }
-        sessions_client_clear_overlay(core, client);
+        if (!passes) {
+            sessions_client_clear_overlay(core, client);
+        }
         if (sessions_status_prompt_active(core, client)) {
             input_taken(core, client, key, "the answer line");
             if (sessions_status_prompt_key(core, client, key) == 0) {
@@ -220,6 +223,23 @@ static platform_key_code input_forward(struct sessions_core *core, uint32_t clie
                                 ss != nullptr && ss->has_current ? &wl : nullptr, key, &event->m);
     }
     return key;
+}
+
+void sessions_client_key_at(struct sessions_core *core, uint32_t client, uint32_t pane, platform_key_code key) {
+    const struct sessions_client *c = sessions_core_client(core, client);
+    if (c == nullptr || !c->has_session || sessions_client_has(c, SESSIONS_CLIENT_READONLY)) {
+        return;
+    }
+    const platform_key_code mask = PLATFORM_KEYC_MASK_KEY | PLATFORM_KEYC_MASK_MODIFIERS;
+    const platform_key_code bare = key & mask;
+    const platform_key_code prefix = (platform_key_code)input_session_number(core, c->session, "prefix");
+    const platform_key_code prefix2 = (platform_key_code)input_session_number(core, c->session, "prefix2");
+    if (bare == (prefix & mask) || bare == (prefix2 & mask) ||
+        sessions_key_bindings_get(core, STR("root"), bare) != nullptr ||
+        sessions_key_bindings_get(core, buf_str(&c->key_table), bare) != nullptr) {
+        return;
+    }
+    (void)sessions_pane_key(core, pane, &client, nullptr, nullptr, key, nullptr);
 }
 
 // A paste's bytes go to the pane whole (paste_key).

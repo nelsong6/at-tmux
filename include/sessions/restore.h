@@ -23,6 +23,7 @@
 
 #include "vt/colour.h"
 #include "sessions/command.h"
+#include "sessions/held.h"
 #include "sessions/key_bindings.h"
 #include "sessions/layout.h"
 #include "sessions/registry.h"
@@ -640,6 +641,8 @@ struct sessions_restore_state {
     struct sessions_handover_state handover;
     struct sessions_set_state set;
     struct sessions_upgrade_state upgrade;
+    // What the person does while a move holds the apps.
+    struct sessions_held held;
     // This build is taking a server over and hasn't started reading yet (server_upgrading).
     bool upgrading;
 };

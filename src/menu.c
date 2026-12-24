@@ -21,6 +21,8 @@
 #include "sessions/tty.h"
 #include "sessions/ui.h"
 
+#include "platform/core.h"
+
 // --- Menus --------------------------------------------------------------------------------------
 
 void sessions_menu_init(struct sessions_menu *m, struct allocator *a, str title) {
@@ -590,6 +592,20 @@ static int menu_key(struct sessions_core *core, uint32_t client, void *data, con
     return 0;
 }
 
+static bool menu_passes(const void *data, platform_key_code key, bool typing) {
+    const struct sessions_menu_data *md = data;
+    if ((md->flags & SESSIONS_MENU_PASSES) == 0 || sessions_input_is_mouse_key(key)) {
+        return false;
+    }
+    const platform_key_code bare = key & ~PLATFORM_KEYC_MASK_FLAGS;
+    for (size_t i = 0; i < md->menu.count; i++) {
+        if (menu_pickable_at(&md->menu, (int32_t)i) && bare == md->menu.items[i].key) {
+            return typing;
+        }
+    }
+    return true;
+}
+
 static void menu_resize(struct sessions_core *core, uint32_t client, void *data) {
     const struct sessions_client *c = sessions_core_client(core, client);
     uint32_t sx = c == nullptr ? 0 : c->tty->sx;
@@ -623,6 +639,7 @@ static const struct sessions_overlay_ops menu_overlay_ops = {
     .mode = menu_mode,
     .draw = menu_draw,
     .key = menu_key,
+    .passes = menu_passes,
     .resize = menu_resize,
     .free = menu_free,
     .drop = menu_overlay_drop,
@@ -925,7 +942,7 @@ bool sessions_menu_open(struct sessions_core *core, const struct sessions_key_pr
 }
 
 // A menu centred on a client whose answer goes to cb.
-static bool menu_centred_with(struct sessions_core *core, uint32_t client, struct sessions_menu *m,
+static bool menu_centred_with(struct sessions_core *core, uint32_t client, struct sessions_menu *m, uint32_t flags,
                               sessions_menu_choice *cb, void *data, sessions_menu_choice_drop *drop) {
     const struct sessions_client *cl = sessions_core_client(core, client);
     uint32_t sx = cl->tty->sx;
@@ -934,7 +951,7 @@ static bool menu_centred_with(struct sessions_core *core, uint32_t client, struc
     uint32_t h = (uint32_t)m->count + 2;
     uint32_t px = sx > w ? (sx - w) / 2 : 0;
     uint32_t py = sy > h ? (sy - h) / 2 : 0;
-    return sessions_menu_display(core, client, m, 0, 0, nullptr, px, py, VT_BOX_LINES_DEFAULT, nullptr, nullptr,
+    return sessions_menu_display(core, client, m, flags, 0, nullptr, px, py, VT_BOX_LINES_DEFAULT, nullptr, nullptr,
                                  cb, data, drop);
 }
 
@@ -955,10 +972,10 @@ static void menu_centred_answer_drop(struct allocator *a, void *data) {
     ALLOC_DROP(a, ans, 1);
 }
 
-bool sessions_menu_centred(struct sessions_core *core, uint32_t client, str title,
+bool sessions_menu_centred(struct sessions_core *core, uint32_t client, str title, bool passes,
                            const struct sessions_client_menu_line *lines, size_t count,
                            sessions_client_menu_choice *choice, void *data) {
-    const struct sessions_client *cl = sessions_core_client(core, client);
+    struct sessions_client *cl = sessions_core_client(core, client);
     if (cl == nullptr) {
         return false;
     }
@@ -968,9 +985,13 @@ bool sessions_menu_centred(struct sessions_core *core, uint32_t client, str titl
         platform_key_code key = menu_key_of(lines[i].has_key, lines[i].key);
         sessions_menu_add(&m, lines[i].has_name ? &lines[i].name : nullptr, key, nullptr, cl->tty->sx);
     }
+    if (passes) {
+        cl->typed_at = platform_timer_ms(); // a key pressed just as it opens isn't an answer
+    }
     struct menu_centred_answer *ans = ALLOC(core->a, struct menu_centred_answer, 1);
     *ans = (struct menu_centred_answer){.choice = choice, .data = data};
-    return menu_centred_with(core, client, &m, menu_centred_choice, ans, menu_centred_answer_drop);
+    return menu_centred_with(core, client, &m, passes ? SESSIONS_MENU_PASSES : 0, menu_centred_choice, ans,
+                             menu_centred_answer_drop);
 }
 
 // sessions_menu_show's answer: each line's action, and what a close with no pick calls.
@@ -1030,5 +1051,5 @@ bool sessions_menu_show(struct sessions_core *core, uint32_t client, str title, 
             sessions_action_clone(core->a, &ans->lines[i].action, &m.items[i].action);
         }
     }
-    return menu_centred_with(core, client, &m, menu_show_choice, ans, menu_show_answer_drop);
+    return menu_centred_with(core, client, &m, 0, menu_show_choice, ans, menu_show_answer_drop);
 }

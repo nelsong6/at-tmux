@@ -3975,6 +3975,7 @@ void sessions_restore_state_free(struct allocator *a, struct sessions_restore_st
     if (s->came_line != nullptr) {
         sessions_door_line_free(s->came_line); // after the save's close, which stops its came
     }
+    sessions_held_drop(a, &st->held);
     sessions_upgrade_state_drop(&st->upgrade);
     sessions_handover_state_drop(a, &st->handover);
     ALLOC_DROP(a, st, 1);

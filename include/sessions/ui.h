@@ -222,7 +222,8 @@ void sessions_status_message_set_with(struct sessions_core *core, uint32_t clien
 void sessions_mode_style_changed(struct sessions_core *core, uint32_t pane);
 void sessions_screen_redraw_screen(struct sessions_core *core, uint32_t client);
 void sessions_screen_redraw_pane(struct sessions_core *core, uint32_t client, uint32_t pane, bool scrollbar_only);
-bool sessions_menu_centred(struct sessions_core *core, uint32_t client, str title,
+// passes: SESSIONS_MENU_PASSES.
+bool sessions_menu_centred(struct sessions_core *core, uint32_t client, str title, bool passes,
                            const struct sessions_client_menu_line *lines, size_t count,
                            sessions_client_menu_choice *choice, void *data);
 

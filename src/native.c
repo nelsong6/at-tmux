@@ -4,6 +4,7 @@
 #include "sessions/native.h"
 
 #include "sessions/copy.h"
+#include "sessions/held.h"
 #include "sessions/core.h"
 #include "sessions/ids.h"
 #include "sessions/input.h"
@@ -30,24 +31,30 @@ static void native_send_out(struct sessions_core *core, struct lang_outlet *o, s
     lang_free(core->a, &lang_to_pane_desc, to);
 }
 
-// Sends a native pane's app a ToPane (taken). While it runs with no channel yet, a key or a paste waits for the
-// one it opens; anything else goes: a new channel is told its size, and the mouse and the focus are of the moment.
+void sessions_native_keep(struct sessions_core *core, struct sessions_pane *p, struct lang_to_pane *to) {
+    if (p->ntyped_ahead == p->typed_ahead_cap) {
+        size_t cap = p->typed_ahead_cap == 0 ? 8 : p->typed_ahead_cap * 2;
+        p->typed_ahead = p->typed_ahead_cap == 0
+                             ? ALLOC(core->a, struct lang_to_pane *, cap)
+                             : ALLOC_RESIZE(core->a, p->typed_ahead, p->typed_ahead_cap, cap);
+        p->typed_ahead_cap = cap;
+    }
+    p->typed_ahead[p->ntyped_ahead++] = to;
+}
+
+// Sends a native pane's app a ToPane (taken). While a move holds the apps it waits (held.h). While the app runs with no
+// channel yet, a key or a paste waits for the one it opens; anything else goes: a new channel is told its size, and the
+// mouse and the focus are of the moment.
 static void native_send(struct sessions_core *core, uint32_t pane, struct lang_to_pane *to) {
     struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (p != nullptr && p->native && p->native_outlet != nullptr) {
+    const bool held = sessions_held_on(core);
+    if (p != nullptr && p->native && p->native_outlet != nullptr && !held) {
         native_send_out(core, p->native_outlet, to);
         return;
     }
     if (p != nullptr && p->native && p->native_running &&
-        (lang_to_pane_get_key(to) != nullptr || lang_to_pane_get_paste(to) != nullptr)) {
-        if (p->ntyped_ahead == p->typed_ahead_cap) {
-            size_t cap = p->typed_ahead_cap == 0 ? 8 : p->typed_ahead_cap * 2;
-            p->typed_ahead = p->typed_ahead_cap == 0
-                                 ? ALLOC(core->a, struct lang_to_pane *, cap)
-                                 : ALLOC_RESIZE(core->a, p->typed_ahead, p->typed_ahead_cap, cap);
-            p->typed_ahead_cap = cap;
-        }
-        p->typed_ahead[p->ntyped_ahead++] = to;
+        (held || lang_to_pane_get_key(to) != nullptr || lang_to_pane_get_paste(to) != nullptr)) {
+        sessions_native_keep(core, p, to);
         return;
     }
     lang_free(core->a, &lang_to_pane_desc, to);
@@ -62,6 +69,24 @@ void sessions_native_typed_ahead_drop(struct allocator *a, struct sessions_pane 
     }
     p->typed_ahead = nullptr;
     p->ntyped_ahead = p->typed_ahead_cap = 0;
+}
+
+// What waits for the pane's app, sent to it in order.
+static void native_give(struct sessions_core *core, struct sessions_pane *p) {
+    for (size_t i = 0; i < p->ntyped_ahead; i++) {
+        native_send_out(core, p->native_outlet, p->typed_ahead[i]);
+    }
+    p->ntyped_ahead = 0;
+    sessions_native_typed_ahead_drop(core->a, p);
+}
+
+void sessions_native_give_typed(struct sessions_core *core) {
+    for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
+        const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
+        if (e->pane->native_outlet != nullptr) {
+            native_give(core, e->pane);
+        }
+    }
 }
 
 // The pane lets go of its app's channel, ending it: the app's recv ends once it has read what was
@@ -306,12 +331,10 @@ static void native_opened(struct sessions_core *core, struct lang_envelope *e) {
     struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
     lang_to_pane_set_started(to, started);
     native_send_out(core, o, to);
-    // What was typed before it could listen, in order.
-    for (size_t i = 0; i < p->ntyped_ahead; i++) {
-        native_send_out(core, o, p->typed_ahead[i]);
+    // What was typed before it could listen; a new build's app acts on nothing before that build is ix (held.h).
+    if (!sessions_held_on(core)) {
+        native_give(core, p);
     }
-    p->ntyped_ahead = 0;
-    sessions_native_typed_ahead_drop(core->a, p);
 }
 
 // A pane channel's envelope (the registry's channel handler, on the loop).

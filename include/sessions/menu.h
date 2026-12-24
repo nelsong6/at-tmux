@@ -22,6 +22,9 @@ struct sessions_visible_ranges;
 // button is up (display-menu -O).
 #define SESSIONS_MENU_NOMOUSE 0x1u
 #define SESSIONS_MENU_STAYOPEN 0x4u
+// Opened by itself over what he types in: it takes the mouse and its lines' own keys, these only once it is open and he has
+// typed nothing for SESSIONS_TYPING_MS. The rest is for what is under it.
+#define SESSIONS_MENU_PASSES 0x8u
 
 // One entry of a built-in menu, as its builder gives it: the label (empty for a separator), its key
 // by name, and its action (none for a separator or a label shown disabled). The label and key are
