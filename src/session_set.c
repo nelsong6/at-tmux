@@ -2,7 +2,8 @@
 // The session set (session-set.c): a server whose global option @session-set-dir is set keeps its set in its save
 // (gen/save/save.proto, ix/save's "sessions" in the world's saves folder): everything needed to rebuild its sessions,
 // tabs and panes after a reboot or a crash, written by the server itself whenever something it holds changes
-// (sessions_restore_set_changed, from every command, notification and reported folder, written only when the result
+// (sessions_restore_set_changed, from every command, notification and reported folder, and every typed call that sets
+// an option or changes what a pane runs, written only when the result
 // differs from the last one). What each pane runs is looked up apart from that, a second after a pane prints
 // (sessions_restore_set_output). Before the save the set was files in @session-set-dir; they are read into it once,
 // and left as they are (set_save, sessions_set_carry). The snapshot files `session restore` is given are read from
