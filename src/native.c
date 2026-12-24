@@ -248,6 +248,8 @@ static void native_take(struct sessions_core *core, uint32_t pane, const struct 
         sessions_input_pane_folder(core, pane, folder->path);
     } else if (mode != nullptr) {
         native_mode(core, pane, mode);
+    } else if (clip != nullptr && sessions_opts_server_number(core, STR("set-clipboard")) == 0) {
+        sessions_log_debug("native: %%%u's copy passed over: set-clipboard is off", pane);
     } else if (clip != nullptr) {
         sessions_input_pane_set_clipboard(core, pane, clip->targets, clip->text);
         sessions_notify_pane(core, "pane-set-clipboard", pane);
