@@ -189,13 +189,6 @@ static void job_text(const struct sessions_job_run *r, struct buf *out) {
     }
 }
 
-bool sessions_job_start(struct sessions_core *core, const str *argv, size_t argc, const str *cwd,
-                        const struct sessions_job_callbacks *cb, uint32_t flags, uint32_t sx, uint32_t sy,
-                        uint32_t *id) {
-    struct sessions_job_run r = {.argv = argv, .argc = argc, .cwd = cwd, .flags = flags, .sx = sx, .sy = sy};
-    return sessions_job_run(core, &r, cb, id);
-}
-
 static uint16_t job_u16(uint32_t v) {
     return v > UINT16_MAX ? UINT16_MAX : (uint16_t)v;
 }

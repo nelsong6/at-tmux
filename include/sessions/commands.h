@@ -83,9 +83,6 @@ struct sessions_commands_state {
     struct vt_map channels;
     // config load's nesting with no client (cmd_source_file_depth).
     uint32_t config_depth;
-    // sound play's player still playing (cmd_play_sound_job).
-    bool has_sound_job;
-    uint32_t sound_job;
 };
 
 struct sessions_commands_state *sessions_commands_state_new(struct allocator *a);
@@ -831,11 +828,6 @@ bool sessions_sound_muted(const struct sessions_core *core);
 bool sessions_sound_decide(const struct sessions_core *core, const struct sessions_sink *sink, const str *reason,
                            bool has_tab, uint32_t tab, bool (*seen)(const struct sessions_core *, uint32_t),
                            struct buf *why);
-// cmd_play_sound_find_player: the first player (pw-play, paplay, aplay; afplay on macOS) found in
-// a PATH by executable, into out.
-bool sessions_sound_find_player(str path, bool (*executable)(str), str *out);
-// A player that ended is forgotten (cmd_play_sound_complete).
-void sessions_sound_job_ended(struct sessions_core *core, uint32_t job);
 // cmd_play_sound_exec.
 enum sessions_cmd_result sessions_commands_sound_play(struct sessions_core *core, struct sessions_sink *sink,
                                                       const struct lang_sound_play *r);
