@@ -522,6 +522,18 @@ static bool set_pane_is_shell(const struct sessions_core *core, const struct ses
     return shell;
 }
 
+// Is a pane one that an app opened beside its own, which ends with it: guitar-tabs' song view (its token was its
+// songbook's, which is gone) or fzt's --pane split (FztPane: its folder and its asker are gone)? It is left out of
+// what comes back, since its app opens it again; a shell stood there for good.
+static bool set_pane_helper(const struct sessions_core *core, uint32_t pane) {
+    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p == nullptr || p->run == nullptr) {
+        return false;
+    }
+    enum lang_app_run_run_case c = p->run->run_case;
+    return c == lang_app_run_is_guitar_tabs_view || c == lang_app_run_is_fzt_pane;
+}
+
 // ss_pane_rerun: is a pane's start command what should bring it back? Not a dead pane's (a one-shot
 // that already ended), not one a launcher marked @session-set-shell on the pane or its tab (its
 // rerun would repeat what it did), and not an agent's that has no session to resume (its command
@@ -549,15 +561,13 @@ static bool set_pane_rerun(const struct sessions_core *core, uint32_t pane) {
         return false;
     }
     if (p->run != nullptr) {
-        // Its app's run, typed, brought back by itself; but never a song view's (guitar-tabs': its token was its
-        // songbook's, which is gone) or fzt's --pane split's (FztPane: its folder and its asker are gone), and an agent's
-        // start (a Claude window's with no session to resume, or one of
-        // fzt-automate's that starts an agent) only when it marked @session-set-rerun (on its repo list): its run can
-        // be the brief it was opened on, or start one again.
-        enum lang_app_run_run_case c = p->run->run_case;
-        if (c == lang_app_run_is_guitar_tabs_view || c == lang_app_run_is_fzt_pane) {
+        // Its app's run, typed, brought back by itself; but never a helper's, alone in its tab, and an agent's start (a
+        // Claude window's with no session to resume, or one of fzt-automate's that starts an agent) only when it marked
+        // @session-set-rerun (on its repo list): its run can be the brief it was opened on, or start one again.
+        if (set_pane_helper(core, pane)) {
             return false;
         }
+        enum lang_app_run_run_case c = p->run->run_case;
         bool agent_start = c == lang_app_run_is_claude_harness_window || c == lang_app_run_is_fzt_automate_launch_claude ||
                            c == lang_app_run_is_fzt_automate_launch_codex ||
                            c == lang_app_run_is_fzt_automate_work_on_app;
@@ -744,9 +754,22 @@ static bool set_window_line(struct sessions_core *core, uint32_t s, uint32_t idx
     buf_format(line, "\t%u\t%llu", position, (unsigned long long)flags);
     set_field_str(line, buf_str(&w->name));
     set_field_str(line, buf_str(&layout));
+    // The panes that come back, in their order: the helpers only where they are alone in the tab. A restore closes the
+    // layout's cells that no pane is left for.
+    size_t helpers = 0;
+    for (size_t i = 0; i < w->panes.len; i++) {
+        helpers = set_plus(helpers, set_pane_helper(core, w->panes.items[i]) ? 1 : 0);
+    }
+    uint32_t *panes = ALLOC(a, uint32_t, set_plus(w->panes.len, 1));
+    size_t npanes = 0;
+    for (size_t i = 0; i < w->panes.len; i++) {
+        if (helpers == w->panes.len || !set_pane_helper(core, w->panes.items[i])) {
+            panes[npanes++] = w->panes.items[i];
+        }
+    }
     size_t active = 0;
-    for (size_t i = 0; w->has_active && i < w->panes.len; i++) {
-        if (w->panes.items[i] == w->active) {
+    for (size_t i = 0; w->has_active && i < npanes; i++) {
+        if (panes[i] == w->active) {
             active = i;
             break;
         }
@@ -763,8 +786,8 @@ static bool set_window_line(struct sessions_core *core, uint32_t s, uint32_t idx
     buf_init(&cwd, a);
     struct buf command;
     buf_init(&command, a);
-    for (size_t i = 0; i < w->panes.len; i++) {
-        uint32_t p = w->panes.items[i];
+    for (size_t i = 0; i < npanes; i++) {
+        uint32_t p = panes[i];
         set_pane_cwd(core, p, &cwd);
         bool has_command = set_pane_command(core, p, &command);
         if (!has_command || !str_eq(buf_str(&command), STR("fzt-automate"))) {
@@ -818,6 +841,7 @@ static bool set_window_line(struct sessions_core *core, uint32_t s, uint32_t idx
             sessions_set_field(line, nullptr);
         }
     }
+    ALLOC_DROP(a, panes, set_plus(w->panes.len, 1));
     buf_drop(&command);
     buf_drop(&cwd);
     buf_drop(&v);
