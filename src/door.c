@@ -75,7 +75,8 @@ struct door_waited {
 // On the loop: the call, then the app told.
 static void door_run_waited(struct sessions_core *core, void *data) {
     struct door_waited *w = data;
-    const struct sessions_by was = sessions_by_set(core, SESSIONS_BY_APP, PLATFORM_KEYC_NONE, w->app);
+    const struct sessions_by was =
+        sessions_by_set(core, w->app.len == 0 ? SESSIONS_BY_NOBODY : SESSIONS_BY_APP, PLATFORM_KEYC_NONE, w->app);
     w->call(core, w->data);
     core->by = was;
     uint8_t ran = 1;

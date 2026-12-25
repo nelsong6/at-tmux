@@ -10,6 +10,7 @@
 #include "sessions/command.h"
 #include "sessions/commands.h"
 #include "sessions/core.h"
+#include "sessions/did.h"
 #include "sessions/environment.h"
 #include "sessions/fnmatch.h"
 #include "sessions/input.h"
@@ -330,7 +331,9 @@ void sessions_pane_output(struct sessions_core *core, uint32_t pane, const str *
         p->flags |= SESSIONS_PANE_EXITED;
     }
     if (sessions_pane_destroy_ready(core, pane)) {
+        const struct sessions_by was = sessions_did_end(core, pane);
         sessions_server_destroy_pane(core, pane, true);
+        core->by = was;
     }
 }
 
