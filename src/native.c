@@ -46,14 +46,15 @@ void sessions_native_keep(struct sessions_core *core, struct sessions_pane *p, s
     p->typed_ahead[p->ntyped_ahead++] = to;
 }
 
-// Sends a native pane's app a ToPane (taken). While a move holds the apps it waits (held.h). While the app runs with no
-// channel yet, a key or a paste waits for the one it opens; anything else goes: a new channel is told its size, and the
-// mouse and the focus are of the moment.
+// Sends a native pane's app a ToPane (taken). While a move holds the apps it waits (held.h). While the pane's program runs
+// with no channel (none yet, or an app that is ending has let its own go), a key or a paste waits for the next one; anything
+// else goes: a new channel is told its size, and the mouse and the focus are of the moment.
 static void native_send(struct sessions_core *core, uint32_t pane, struct lang_to_pane *to) {
     struct sessions_pane *p = sessions_core_pane(core, pane);
     const bool held = sessions_held_on(core);
-    if (p != nullptr && p->native && p->native_outlet != nullptr && !held) {
-        native_send_out(core, p->native_outlet, to);
+    if (p != nullptr && p->native && p->native_outlet != nullptr && !held &&
+        lang_outlet_send(p->native_outlet, lang_copy(lang_outlet_allocator(p->native_outlet), &lang_to_pane_desc, to))) {
+        lang_free(core->a, &lang_to_pane_desc, to);
         return;
     }
     if (p != nullptr && p->native && p->native_running &&
@@ -75,20 +76,28 @@ void sessions_native_typed_ahead_drop(struct allocator *a, struct sessions_pane 
     p->ntyped_ahead = p->typed_ahead_cap = 0;
 }
 
-// What waits for the pane's app, sent to it in order.
-static void native_give(struct sessions_core *core, struct sessions_pane *p) {
-    for (size_t i = 0; i < p->ntyped_ahead; i++) {
-        native_send_out(core, p->native_outlet, p->typed_ahead[i]);
+// What waits for the pane's app, sent to it in order; and before that what the app before it left unread (nullptr for none).
+static void native_give(struct sessions_core *core, struct sessions_pane *p, const struct lang_unread *left) {
+    struct lang_to_pane **since = p->typed_ahead;
+    const size_t n = p->ntyped_ahead, cap = p->typed_ahead_cap;
+    p->typed_ahead = nullptr;
+    p->ntyped_ahead = p->typed_ahead_cap = 0;
+    for (size_t i = 0; left != nullptr && i < left->typed.len; i++) {
+        native_send(core, p->id, lang_copy(core->a, &lang_to_pane_desc, &left->typed.items[i]));
     }
-    p->ntyped_ahead = 0;
-    sessions_native_typed_ahead_drop(core->a, p);
+    for (size_t i = 0; i < n; i++) {
+        native_send(core, p->id, since[i]);
+    }
+    if (cap != 0) {
+        ALLOC_DROP(core->a, since, cap);
+    }
 }
 
 void sessions_native_give_typed(struct sessions_core *core) {
     for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
         const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
         if (e->pane->native_outlet != nullptr) {
-            native_give(core, e->pane);
+            native_give(core, e->pane, nullptr);
         }
     }
 }
@@ -358,7 +367,7 @@ static void native_opened(struct sessions_core *core, struct lang_envelope *e) {
     native_send_out(core, o, to);
     // What was typed before it could listen; a new build's app acts on nothing before that build is ix (held.h).
     if (!sessions_held_on(core)) {
-        native_give(core, p);
+        native_give(core, p, nullptr);
     }
 }
 
@@ -394,6 +403,8 @@ static void native_channel(struct sessions_core *core, struct lang_envelope *e) 
             sessions_log_debug("native: %%%u's channel %u closed", p->id, p->native_channel);
             lang_outlet_free(p->native_outlet);
             p->native_outlet = nullptr;
+            const struct lang_from_pane *last = lang_envelope_record(e);
+            native_give(core, p, last != nullptr ? lang_from_pane_get_unread(last) : nullptr);
         }
         break;
     }
