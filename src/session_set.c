@@ -2738,13 +2738,14 @@ static bool set_lone_shell(const struct sessions_core *core, uint32_t s) {
     return lone;
 }
 
-// ss_job_show: the restore's progress on every attached client.
+// ss_job_show: the restore's progress on every attached client. It takes no key from the tabs that just came back, and
+// they are drawn under it: as ix starts, the person types at once.
 static void set_job_show(struct sessions_core *core, str status, int64_t delay) {
     for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
         const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (set_client_shows_session(e->client)) {
             uint32_t c = e->id;
-            sessions_status_message_set_for(core, &c, delay, false, true, false, status);
+            sessions_status_message_set_for(core, &c, delay, false, false, true, status);
         }
     }
 }
@@ -3609,7 +3610,7 @@ static void set_offer_choice(struct sessions_core *core, const struct sessions_k
         struct buf status;
         buf_init(&status, a);
         sessions_restore_set_status(core, &status);
-        sessions_status_message_set_for(core, &client, -1, false, true, false, buf_str(&status));
+        sessions_status_message_set_for(core, &client, -1, false, false, true, buf_str(&status));
         buf_drop(&status);
     } else if (restore && has_session) {
         set_job_start_previous(core, &snap, &session, &client, false);
@@ -3942,6 +3943,24 @@ void sessions_restore_set_timer(struct sessions_core *core, uint8_t kind, uint32
         break;
     default:
         break;
+    }
+}
+
+// What is typed as ix starts goes to the tab that was in front, not to the fresh shell whose place the set takes: the set
+// is put back first, here and now. One that will be offered waits for its timer: what is typed would choose in its menu.
+void sessions_restore_set_typed(struct sessions_core *core) {
+    struct sessions_set_state *st = set_state(core);
+    if (st->offer_pending && st->job == nullptr && !st->upgraded) {
+        if (!st->set_aside) {
+            set_take_earlier(core);
+        }
+        uint32_t s;
+        if (st->new_server && !set_tried(core) && set_fresh_session(core, &s)) {
+            sessions_restore_set_timer(core, SESSIONS_TIMER_SET_OFFER, 0);
+        }
+    }
+    while (st->job != nullptr && st->job->has_fresh) {
+        set_job_step(core);
     }
 }
 

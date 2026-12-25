@@ -681,6 +681,9 @@ void sessions_restore_set_start_failed(struct sessions_core *core, str cause);
 // (session_set_offer_soon).
 void sessions_restore_set_offer_soon(struct sessions_core *core);
 
+// The person types: a set on its way back unasked, as ix starts, is put back first.
+void sessions_restore_set_typed(struct sessions_core *core);
+
 // What the last restore this server ran did (session_set_restore_last); false for none.
 bool sessions_restore_set_last(const struct sessions_core *core, str *out);
 // Whether a restore is running (session_set_restoring).

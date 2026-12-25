@@ -1083,6 +1083,7 @@ void sessions_client_fire_key(struct sessions_core *core, uint32_t client, platf
     if (sessions_core_client(core, client) == nullptr) {
         return;
     }
+    sessions_restore_set_typed(core);
     struct sessions_client_key event = {.key = key};
     buf_init(&event.buf, core->a);
     buf_put(&event.buf, bytes);
@@ -1163,6 +1164,7 @@ void sessions_client_window_mouse(struct sessions_core *core, uint32_t client,
 }
 
 void sessions_client_paste(struct sessions_core *core, uint32_t client, str bytes) {
+    sessions_restore_set_typed(core);
     struct sessions_client *c = sessions_core_client(core, client);
     uint32_t w;
     // An empty paste is a paste still: a native pane reads it as "paste the clipboard's image" (ATC-129).

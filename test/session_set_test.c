@@ -3,9 +3,12 @@
 
 #include "command_world.h"
 #include "sessions/client.h"
+#include "sessions/commands.h"
+#include "sessions/registry.h"
 #include "sessions/restore.h"
 #include "sessions/server.h"
 #include "sessions/tty.h"
+#include "sessions/ui.h"
 
 #include "save.h"
 #include "save/save.h"
@@ -32,6 +35,30 @@ static void set_test_file(str dir, const char *name, str text) {
     struct error err;
     CHECK(platform_file_write(buf_str(&path), text, &err) == status_ok);
     buf_drop(&path);
+}
+
+// Whatever a pane runs is an app here, started and never heard of again.
+static enum sessions_app_start set_test_starts(struct sessions_core *core, void *ctx,
+                                               const struct sessions_app_starting *how, uint64_t *instance,
+                                               struct error *err) {
+    (void)core;
+    (void)ctx;
+    (void)err;
+    *instance = how->pane + 1;
+    return sessions_app_started;
+}
+
+// A window, attached to session name, made for it when there is none.
+static uint32_t set_test_window(struct sessions_core *core, str name) {
+    const uint32_t client = sessions_client_create(core, nullptr);
+    const struct sessions_client_window_facts facts = {.cwd = STR("/"), .pid = 1};
+    sessions_client_become_window(core, client, &facts);
+    sessions_client_window_size(core, client, 120, 40, 8, 16);
+    sessions_client_identify_window(core, client);
+    const struct sessions_session_attach_how how = {.name = name, .create = true};
+    struct error err;
+    EXPECT(sessions_session_attach_client(core, client, &how, &err) == status_ok);
+    return client;
 }
 
 // Home was out of reach as ix started (backend 4.4): the server opened at once with its own sessions, and the set home
@@ -110,6 +137,19 @@ TEST(the_set_home_kept_comes_back_beside_the_sessions_opened_meanwhile) {
     CHECK(sessions_restore_set_restore(core, &name, 1, nullptr, nullptr, nullptr, &err) == status_ok);
     CHECK(sessions_restore_set_restoring(core));
 
+    // The tabs are back, and a line on the status line says so: what is typed then is the tab's, as ix has just started.
+    core->registry->app_starter = (struct sessions_app_starter){.start_in = set_test_starts};
+    core->next.session = core->next.tab = core->next.pane = 5; // after the world's own
+    struct sessions_pane *front = sessions_core_pane(core, 3); // main's tab in front, which runs an app
+    front->native = front->native_running = front->native_app = true;
+    const uint32_t window = set_test_window(core, STR("main"));
+    while (sessions_restore_set_restoring(core)) {
+        sessions_restore_set_timer(core, SESSIONS_TIMER_SET_STEP, 0);
+    }
+    CHECK(sessions_status_message_active(core, window));
+    sessions_client_fire_key(core, window, 'x', STR("x"));
+    EXPECT_EQ(sessions_core_pane(core, 3)->ntyped_ahead, 1U);
+
     // Bytes that aren't a save are refused, saying so.
     CHECK(sessions_restore_set_came_back(core, STR("\xff\xff\xff"), &err) != status_ok);
 
@@ -122,6 +162,47 @@ TEST(the_set_home_kept_comes_back_beside_the_sessions_opened_meanwhile) {
     buf_drop(&kept);
     buf_drop(&sub);
     buf_drop(&home);
+}
+
+// ix starts, and the person types before the tabs of before are back: it goes to the one that was in front, not to the
+// fresh shell whose place they take.
+TEST(what_is_typed_before_the_tabs_are_back_goes_to_the_one_in_front) {
+    struct buf dir;
+    buf_init(&dir, alloc_heap());
+    set_test_dir("set-typed", &dir);
+    struct buf sub;
+    buf_init(&sub, alloc_heap());
+    buf_format(&sub, "%.*s/saves", (int)dir.len, dir.ptr);
+    struct error err;
+    CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
+    platform_set_saves_dir(buf_str(&sub)); // its own: the test before this one left a set in theirs
+    buf_clear(&sub);
+    buf_format(&sub, "%.*s/live", (int)dir.len, dir.ptr);
+    CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
+    set_test_file(buf_str(&dir), "live/at.set",
+                  STR(SESSIONS_SET_VERSION "\nstart\t9\npid\t2\nseen\t3\nclosed\t0\nstopped\t4\nrestoring\t0\nattached\tprimary\n"
+                                           "socket\t/tmp/x/at\n"
+                                           "window\t1\t100\t30\tprimary\t/w\t1\t0\tone\t\t0\t\t\t/w\t\tshell\t\t1\n"
+                                           "window\t0\t100\t30\tprimary\t/w\t2\t0\ttwo\t\t0\t\t\t/w\t\tshell\t\t1\n"));
+    struct sessions_core *core = world_core();
+    buf_put(&core->server->socket_path, STR("/tmp/x/at"));
+    sessions_options_set_string(core, (struct sessions_place){SESSIONS_PLACE_GLOBAL_SESSION, 0},
+                                STR("@session-set-dir"), false, buf_str(&dir));
+    core->registry->app_starter = (struct sessions_app_starter){.start_in = set_test_starts};
+
+    const uint32_t window = set_test_window(core, STR("primary"));
+    sessions_client_fire_key(core, window, 'x', STR("x"));
+    CHECK(!sessions_restore_set_restoring(core));
+    uint32_t tab;
+    CHECK(sessions_session_current_tab(sessions_core_session(core, sessions_core_client(core, window)->session), &tab));
+    const struct sessions_tab *front = sessions_core_tab(core, tab);
+    CHECK_STR_EQ(buf_str(&front->name), STR("one"));
+    EXPECT_EQ(sessions_core_pane(core, front->active)->ntyped_ahead, 1U);
+
+    sessions_core_drop(core);
+    (void)platform_dir_remove_all(buf_str(&dir), &err);
+    buf_drop(&sub);
+    buf_drop(&dir);
 }
 
 // A tab's name a person gave comes back before its other panes and its layout: one of those that fails ends the rest.
