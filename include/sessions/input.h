@@ -30,8 +30,7 @@ bool sessions_input_key_mouse(uint32_t mode, const struct sessions_mouse *m, boo
 // The parser lives in the pane (wp->input); while it runs it is taken out, so a pane gone
 // meanwhile frees it.
 
-// screen_write_setselection in a write of its own on a pane's current screen (wp->screen: its base,
-// or a mode's): the clipboards of the terminals showing it get data.
+// The clipboards of the windows showing the pane get data.
 void sessions_input_pane_set_clipboard(struct sessions_core *core, uint32_t pane, str flags, str data);
 // A native pane's program's Draw (native.h) onto its base screen, as its output would be parsed
 // there: the terminals see it when nothing is over the pane.

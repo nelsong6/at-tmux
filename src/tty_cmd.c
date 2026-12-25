@@ -909,12 +909,6 @@ static void tty_cmd_run(struct sessions_ttyw *w, enum vt_tty_cmd cmd, const stru
     case VT_TTY_REVERSE_INDEX:
         tty_cmd_reverseindex(w, ctx, &e);
         break;
-    case VT_TTY_SET_SELECTION:
-        if (ctx->data.kind == VT_CTX_DATA_SELECTION) {
-            str data = ctx->data.data;
-            sessions_ttyw_set_selection(w, ctx->data.flags, str_slice(data, 0, ctx->num < data.len ? ctx->num : data.len));
-        }
-        break;
     case VT_TTY_RAW_STRING:
         // Passthrough is bytes for a terminal's parser; the window has none.
         break;
