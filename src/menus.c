@@ -549,6 +549,11 @@ void sessions_menus_close_all(struct sessions_core *core) {
     menus_tab_close(core, true);
 }
 
+bool sessions_menus_up(const struct sessions_core *core) {
+    const struct menus_state *s = sessions_core_piece(core, &menus_type);
+    return s != nullptr && (s->n != 0 || s->has_tab);
+}
+
 // Whether someone is looking at the tab.
 static bool menus_tab_shown(const struct sessions_core *core, uint32_t tab) {
     for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
