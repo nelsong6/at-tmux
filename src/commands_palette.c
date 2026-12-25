@@ -7,8 +7,11 @@
 // The commands aren't rows: a command exists to be typed in the shell, and nothing a pick runs prints over a tab
 // (Nelson, 2026-12-17). A person's own binding that runs a command isn't one either, for the same reason.
 //
+// A row says what it does in the function's own words, never "handler tab-next": a key's row is the key and those.
+//
 // A row is depth, name, description, the hint of a row that asks for text (none now), id and tags, separated by
-// tabs. A top-level row's tags are its function's own. The picker is a program that stays running (a resident): the
+// tabs. The folder is searched by tag (kb at-menu-tmux-folder-tag-search): a top-level row's are the words of its
+// function's name and the function's own. The picker is a program that stays running (a resident): the
 // copy already running draws the palette, and the rows go with the menu, typed, and the pick comes back as the
 // menu's output.
 //
@@ -287,6 +290,16 @@ static void palette_node(struct sessions_core *core, struct sessions_palette *p,
     sessions_palette_add(p, depth, name, desc, nullptr, palette_pick_action(p->a, action));
 }
 
+static str palette_or_empty(const char *s) {
+    return s == nullptr ? STR("") : str_from(s);
+}
+
+// A function's tags: its name's words (`split` finds pane-split-right) and those picked for it by hand.
+static void palette_handler_tags(struct sessions_palette *p, const struct sessions_handler *h) {
+    sessions_palette_add_tags(&p->tags, str_from(h->name), "-");
+    sessions_palette_add_tags(&p->tags, palette_or_empty(h->tags), " ,");
+}
+
 // The tags of the functions an action calls.
 static void palette_set_tags(const struct sessions_core *core, struct sessions_palette *p,
                              const struct sessions_action *action) {
@@ -295,8 +308,8 @@ static void palette_set_tags(const struct sessions_core *core, struct sessions_p
         break;
     case SESSIONS_ACTION_CALL: {
         const struct sessions_handler *h = sessions_registry_handler_of(core->registry, action);
-        if (h != nullptr && h->tags != nullptr) {
-            sessions_palette_add_tags(&p->tags, str_from(h->tags), " ,");
+        if (h != nullptr) {
+            palette_handler_tags(p, h);
         }
         break;
     }
@@ -306,10 +319,6 @@ static void palette_set_tags(const struct sessions_core *core, struct sessions_p
         }
         break;
     }
-}
-
-static str palette_or_empty(const char *s) {
-    return s == nullptr ? STR("") : str_from(s);
 }
 
 static int palette_handler_order(const void *x, const void *y) {
@@ -341,7 +350,7 @@ static void palette_add_handlers(struct sessions_core *core, struct sessions_pal
     for (size_t i = 0; i < n; i++) {
         const struct sessions_handler *h = handlers[i];
         buf_clear(&p->tags);
-        sessions_palette_add_tags(&p->tags, palette_or_empty(h->tags), " ,");
+        palette_handler_tags(p, h);
         struct sessions_action act = sessions_action_of_handler(h);
         palette_node(core, p, 0, str_from(h->name), palette_or_empty(h->note), &act);
         sessions_action_drop(p->a, &act);
@@ -351,21 +360,13 @@ static void palette_add_handlers(struct sessions_core *core, struct sessions_pal
     }
 }
 
-// An action as a person writes it (`pane split -h`, `handler <name>`), " ; " between a
-// sequence's.
-static void palette_action_text(struct allocator *a, const struct sessions_action *action, bool *first,
-                                struct buf *out) {
-    struct lang_action la = {0};
-    switch (action->kind) {
-    case SESSIONS_ACTION_FUNCTION:
-        lang_action_set_request(&la, action->request);
-        break;
-    case SESSIONS_ACTION_CALL:
-        lang_action_set_handler(&la, str_from(action->call_name));
-        break;
-    case SESSIONS_ACTION_SEQUENCE:
+// What an action does, in words: a function's note (its name where it has none), a typed request as a person writes
+// it (`pane split -h`), " ; " between a sequence's.
+static void palette_action_words(const struct sessions_core *core, struct allocator *a,
+                                 const struct sessions_action *action, bool *first, struct buf *out) {
+    if (action->kind == SESSIONS_ACTION_SEQUENCE) {
         for (size_t i = 0; i < action->sequence.len; i++) {
-            palette_action_text(a, &action->sequence.items[i], first, out);
+            palette_action_words(core, a, &action->sequence.items[i], first, out);
         }
         return;
     }
@@ -373,30 +374,34 @@ static void palette_action_text(struct allocator *a, const struct sessions_actio
         buf_put(out, STR(" ; "));
     }
     *first = false;
+    if (action->kind == SESSIONS_ACTION_CALL) {
+        const struct sessions_handler *h = sessions_registry_handler_of(core->registry, action);
+        str note = h == nullptr ? STR("") : palette_or_empty(h->note);
+        buf_put(out, note.len != 0 ? note : str_from(action->call_name));
+        return;
+    }
+    struct lang_action la = {0};
+    lang_action_set_request(&la, action->request);
     lang_print_action_text(a, &la, out);
 }
 
-// A binding's row name and description: a root key by its key, a prefix binding by its note or
-// what it does.
-static void palette_binding_row(const struct sessions_binding *bd, bool root, str cmd, struct buf *name,
+// A binding's row name and description: a root key as a person reads it and its note or what it does, a prefix binding
+// by its note or what it does.
+static void palette_binding_row(const struct sessions_binding *bd, bool root, str does, struct buf *name,
                                 struct buf *desc) {
     if (root) {
-        sessions_key_name(name, bd->key);
-        if (bd->has_note) {
-            buf_format(desc, "%.*s  (%.*s)", (int)bd->note.len, bd->note.ptr, (int)cmd.len, cmd.ptr);
-        } else {
-            buf_put(desc, cmd);
-        }
+        sessions_key_words(name, bd->key);
+        buf_put(desc, bd->has_note ? buf_str(&bd->note) : does);
     } else if (bd->has_note) {
         buf_put(name, buf_str(&bd->note));
-        buf_put(desc, cmd);
-    } else if (cmd.len > SESSIONS_PALETTE_NAME_MAX) {
+        buf_put(desc, does);
+    } else if (does.len > SESSIONS_PALETTE_NAME_MAX) {
         // The picker sizes the name column to the longest name, so a long action would push every
         // description out of the popup.
-        sessions_palette_cut_name(cmd, name);
-        buf_put(desc, cmd);
+        sessions_palette_cut_name(does, name);
+        buf_put(desc, does);
     } else {
-        buf_put(name, cmd);
+        buf_put(name, does);
         buf_put(desc, STR("key binding"));
     }
 }
@@ -405,8 +410,8 @@ static void palette_binding_row(const struct sessions_binding *bd, bool root, st
 // are named by what they do, not by their key.
 static void palette_add_bindings(struct sessions_core *core, struct sessions_palette *p) {
     static const char *const tables[] = {"prefix", "root"};
-    struct buf command;
-    buf_init(&command, p->a);
+    struct buf does;
+    buf_init(&does, p->a);
     struct buf name;
     buf_init(&name, p->a);
     struct buf desc;
@@ -423,16 +428,16 @@ static void palette_add_bindings(struct sessions_core *core, struct sessions_pal
             }
             buf_clear(&p->tags);
             palette_set_tags(core, p, &bd->action);
-            buf_clear(&command);
+            buf_clear(&does);
             bool first = true;
-            palette_action_text(p->a, &bd->action, &first, &command);
+            palette_action_words(core, p->a, &bd->action, &first, &does);
             buf_clear(&name);
             buf_clear(&desc);
-            palette_binding_row(bd, i == 1, buf_str(&command), &name, &desc);
+            palette_binding_row(bd, i == 1, buf_str(&does), &name, &desc);
             palette_node(core, p, 0, buf_str(&name), buf_str(&desc), &bd->action);
         }
     }
-    buf_drop(&command);
+    buf_drop(&does);
     buf_drop(&name);
     buf_drop(&desc);
 }

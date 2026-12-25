@@ -85,6 +85,9 @@ bool sessions_key_from_name(str name, platform_key_code *out);
 void sessions_key_lookup_key(struct buf *out, platform_key_code key, bool with_flags);
 // A key's name without flags, appended to out.
 void sessions_key_name(struct buf *out, platform_key_code key);
+// A key as a person reads it, appended to out: "Ctrl+Shift+T", "Alt+Tab", "PgUp", where its name is "C-S-t", "M-Tab"
+// and "PPage".
+void sessions_key_words(struct buf *out, platform_key_code key);
 
 // A character's key: its UTF-8 size in bits 24-28 and width plus one in bits 29-31. Up to three
 // bytes the low bits are the bytes themselves, exactly as tmux packs them; a four-byte character
