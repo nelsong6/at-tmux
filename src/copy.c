@@ -339,6 +339,44 @@ static struct sessions_copy_mode *copy_of_mut(struct sessions_core *core, uint32
     return p->modes[0]->data;
 }
 
+// Keys closer together than this are one word being typed.
+#define COPY_ONE_WORD_MS 600U
+
+bool sessions_copy_typed(struct sessions_core *core, uint32_t pane, platform_key_code key, uint64_t now,
+                         platform_key_code *before) {
+    *before = 0;
+    struct sessions_copy_mode *c = copy_of_mut(core, pane);
+    if (c == nullptr) {
+        return false;
+    }
+    if (c->screen.has_sel || (key & PLATFORM_KEYC_MASK_MODIFIERS & ~PLATFORM_KEYC_SHIFT) != 0) {
+        c->repeat_key = 0;
+        return false;
+    }
+    platform_key_code k = key & PLATFORM_KEYC_MASK_KEY;
+    bool character = (k >= ' ' && k < 0x7f) || platform_key_is_unicode(k) ||
+                     (k >= PLATFORM_KEYC_KP_SLASH && k <= PLATFORM_KEYC_KP_PERIOD && k != PLATFORM_KEYC_KP_ENTER);
+    if (c->searchmark != nullptr || c->timeout) {
+        if (k == 'n' || k == 'N') {
+            c->repeat_key = key;
+            c->repeat_at = now;
+            return false;
+        }
+        if (!character) {
+            c->repeat_key = 0;
+            return false;
+        }
+        if (c->repeat_key != 0 && now - c->repeat_at < COPY_ONE_WORD_MS) {
+            *before = c->repeat_key;
+        }
+    } else if (!character && k != PLATFORM_C0_CR && k != PLATFORM_C0_HT && k != PLATFORM_KEYC_BSPACE &&
+               k != PLATFORM_KEYC_KP_ENTER) {
+        return false;
+    }
+    sessions_pane_reset_mode_all(core, pane);
+    return true;
+}
+
 // Before a pane-level call: the pane's copy mode with its options read, or nullptr.
 static struct sessions_copy_mode *copy_begin(struct sessions_core *core, uint32_t pane) {
     struct sessions_copy_mode *c = copy_of_mut(core, pane);

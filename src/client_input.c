@@ -7,6 +7,7 @@
 #include "sessions/client_input.h"
 
 #include "sessions/client.h"
+#include "sessions/copy.h"
 #include "sessions/command.h"
 #include "sessions/core.h"
 #include "sessions/events.h"
@@ -225,6 +226,15 @@ static platform_key_code input_forward(struct sessions_core *core, uint32_t clie
     return key;
 }
 
+// Typing in a pane scrolled back, or with copy mode on, ends that before the key is looked up: it is the program's.
+static void input_typed_over_history(struct sessions_core *core, uint32_t client, uint32_t pane,
+                                     platform_key_code key) {
+    platform_key_code before;
+    if (sessions_copy_typed(core, pane, key, platform_timer_ms(), &before) && before != 0) {
+        (void)sessions_pane_key(core, pane, &client, nullptr, nullptr, before, nullptr);
+    }
+}
+
 void sessions_client_key_at(struct sessions_core *core, uint32_t client, uint32_t pane, platform_key_code key) {
     const struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr || !c->has_session || sessions_client_has(c, SESSIONS_CLIENT_READONLY)) {
@@ -239,6 +249,7 @@ void sessions_client_key_at(struct sessions_core *core, uint32_t client, uint32_
         sessions_key_bindings_get(core, buf_str(&c->key_table), bare) != nullptr) {
         return;
     }
+    input_typed_over_history(core, client, pane, key);
     (void)sessions_pane_key(core, pane, &client, nullptr, nullptr, key, nullptr);
 }
 
@@ -331,7 +342,8 @@ static platform_key_code input_run_key(struct sessions_core *core, uint32_t clie
         return input_paste(core, client, wp, event);
     }
     if (!is_mouse && key != PLATFORM_KEYC_FOCUS_IN && key != PLATFORM_KEYC_FOCUS_OUT &&
-        (key & PLATFORM_KEYC_SENT) == 0 && input_is_assume_paste(core, client)) {
+        (key & PLATFORM_KEYC_SENT) == 0 && input_is_assume_paste(core, client) &&
+        (wp == nullptr || sessions_copy_of(core, *wp) == nullptr)) {
         return input_paste(core, client, wp, event);
     }
 
@@ -344,6 +356,9 @@ static platform_key_code input_run_key(struct sessions_core *core, uint32_t clie
     buf_put(&table, buf_str(&c->key_table));
     struct buf mode_table;
     buf_init(&mode_table, alloc_heap());
+    if (wp != nullptr && !read_only && !is_mouse && input_is_default(core, client, buf_str(&table))) {
+        input_typed_over_history(core, client, *wp, key);
+    }
     if (wp != nullptr && sessions_pane_mode_key_table(core, *wp, &mode_table) &&
         input_is_default(core, client, buf_str(&table))) {
         (void)sessions_key_bindings_table(core, buf_str(&mode_table), true);

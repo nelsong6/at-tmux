@@ -559,6 +559,10 @@ void sessions_pane_type(struct sessions_core *core, const uint32_t *client, uint
     if (!f.has_session || !f.has_tab_index || !f.has_tab) {
         return;
     }
+    // Over the history too the text is the program's, not copy mode's keys.
+    if (sessions_pane_in_copy_mode(core, pane)) {
+        sessions_pane_reset_mode_all(core, pane);
+    }
     struct sessions_at at = {.s = f.session, .idx = f.tab_index, .t = f.tab, .p = pane};
     struct pane_io_send a = {.literal = true};
     struct pane_io_bound bound = {0};

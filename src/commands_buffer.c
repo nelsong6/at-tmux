@@ -385,6 +385,9 @@ STATUS enum status sessions_paste_into(struct sessions_core *core, uint32_t pane
         error_set(err, buffer == nullptr ? "no buffers" : "no such buffer");
         return status_failed;
     }
+    if (sessions_pane_in_copy_mode(core, pane)) {
+        sessions_pane_reset_mode_all(core, pane);
+    }
     buffer_cmd_paste_do(core, pane, pb, STR("\r"), bracketed, false);
     return status_ok;
 }

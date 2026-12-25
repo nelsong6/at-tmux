@@ -23,6 +23,10 @@
 #include "sessions/tab.h"
 #include "sessions/typed.h"
 
+#include "platform/core.h"
+#include "platform/heap.h"
+#include "platform/system.h"
+
 // --- Its channel ---------------------------------------------------------------------------------
 
 // Sends an app's channel a ToPane (taken, from the core's heap): a copy goes into the app's.
@@ -138,10 +142,15 @@ static void native_title(struct sessions_core *core, uint32_t pane, str text) {
     if (text.len == 0) {
         if (p->native_title_set) {
             p->native_title_set = false;
+            const bool kept = p->base.ntitles != 0;
             vt_screen_pop_title(&p->base);
             struct buf back;
             buf_init(&back, core->a);
-            buf_put(&back, buf_str(&p->base.title));
+            if (kept) {
+                buf_put(&back, buf_str(&p->base.title));
+            } else {
+                platform_hostname(&back); // an update carries no title put aside: the one every pane starts with
+            }
             buf_clear(&p->base.title);
             sessions_input_pane_title(core, pane, buf_str(&back));
             buf_drop(&back);
@@ -328,6 +337,17 @@ static void native_opened(struct sessions_core *core, struct lang_envelope *e) {
     p->native_outlet = o;
     p->native_world = lang_envelope_world(e);
     p->native_channel = lang_envelope_id(e);
+    struct buf own;
+    buf_init(&own, core->a);
+    sessions_pane_app(core, p, &own);
+    str app = caller->app != nullptr ? str_from(platform_app_name(caller->app)) : STR("");
+    buf_clear(&p->front);
+    if (!str_eq(app, buf_str(&own))) {
+        buf_put(&p->front, app);
+    }
+    buf_drop(&own);
+    p->front_at = platform_timer_ms();
+    p->flags |= SESSIONS_PANE_CHANGED;
     sessions_log_debug("native: %%%u's program is channel %u of world %llu", p->id, p->native_channel,
                        (unsigned long long)p->native_world);
     struct lang_pane_started *started = lang_new(core->a, &lang_pane_started_desc);

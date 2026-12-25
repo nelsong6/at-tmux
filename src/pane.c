@@ -25,6 +25,7 @@
 #include "sessions/tty.h"
 #include "sessions/ui.h"
 #include "vt/utf8.h"
+#include "platform/core.h"
 #include "platform/system.h"
 
 // --- The pane as the core holds it --------------------------------------------------------------
@@ -43,6 +44,7 @@ struct sessions_pane *sessions_pane_new(struct sessions_core *core, uint32_t id,
     p->sy = sy;
     buf_init(&p->shell, a);
     buf_init(&p->cwd, a);
+    buf_init(&p->front, a);
     buf_init(&p->session_set_command, a);
     buf_init(&p->tty, a);
     p->status = (struct platform_exit_status){.kind = platform_exit_code, .code = 0};
@@ -93,6 +95,13 @@ void sessions_pane_app(const struct sessions_core *core, const struct sessions_p
     }
 }
 
+str sessions_pane_front(const struct sessions_pane *p, uint64_t *wait) {
+    const uint64_t lasts = 1000;
+    uint64_t now = platform_timer_ms();
+    *wait = p->front.len != 0 && now - p->front_at < lasts ? lasts - (now - p->front_at) : 0;
+    return buf_str(&p->front);
+}
+
 void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p) {
     (void)core;
     struct allocator *a = p->a;
@@ -105,6 +114,7 @@ void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p) {
     }
     lang_free(a, &lang_app_run_desc, p->run);
     buf_drop(&p->shell);
+    buf_drop(&p->front);
     buf_drop(&p->cwd);
     if (p->start_environment != nullptr) {
         sessions_environment_free(a, p->start_environment);
@@ -543,7 +553,14 @@ void sessions_pane_paste(struct sessions_core *core, uint32_t pane, platform_key
         return;
     }
     const struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (p == nullptr || p->nmodes != 0 || !sessions_pane_has_terminal(p) || (p->flags & SESSIONS_PANE_INPUTOFF) != 0) {
+    if (p == nullptr || !sessions_pane_has_terminal(p) || (p->flags & SESSIONS_PANE_INPUTOFF) != 0) {
+        return;
+    }
+    // A paste is typing: over the history it goes to the bottom.
+    if (sessions_pane_in_copy_mode(core, pane)) {
+        sessions_pane_reset_mode_all(core, pane);
+    }
+    if (p->nmodes != 0) {
         return;
     }
     if (platform_key_is_paste(key) && (p->base.mode & VT_MODE_BRACKETPASTE) == 0) {

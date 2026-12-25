@@ -117,6 +117,10 @@ struct sessions_pane {
     // since he asked (used). wanted stays: an app that ends well goes, whatever remain-on-exit says.
     bool close_asked, close_late, close_wanted, close_used;
     size_t close_rests;
+    // The app that has the channel when it isn't the pane's own (one typed in its shell), and since when: the pane's
+    // program by name once that has lasted (sessions_pane_front), so one open for a moment doesn't name the tab.
+    struct buf front;
+    uint64_t front_at;
     // Its program has set a title, and the pane's own is on the title stack.
     bool native_title_set;
     // The pictures its program stored, until it ends.
@@ -375,6 +379,8 @@ STATUS enum status sessions_pane_respawn_run(struct sessions_core *core, uint32_
 void sessions_pane_program(const struct sessions_pane *p, struct buf *out);
 // The same as a person reads it, a tab's name: a typed run's is its app's own name ("shell" for a ShellResume).
 void sessions_pane_app(const struct sessions_core *core, const struct sessions_pane *p, struct buf *out);
+// The app that took the pane from its own, "" for none; *wait is how long until it counts, in milliseconds, 0 once it does.
+str sessions_pane_front(const struct sessions_pane *p, uint64_t *wait);
 // Its typed run replaced by a copy of run (nullptr: none); a run given drops its words, which it holds in place of.
 void sessions_pane_set_run(struct sessions_pane *p, const struct lang_app_run *run);
 

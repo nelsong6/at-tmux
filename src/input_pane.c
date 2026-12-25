@@ -702,6 +702,7 @@ void sessions_input_pane_title(struct sessions_core *core, uint32_t pane, str ti
     if (wp == nullptr || !vt_screen_set_title(&wp->base, title)) {
         return;
     }
+    wp->flags |= SESSIONS_PANE_CHANGED; // the tab's name may be the title: a native pane's comes with nothing drawn
     uint32_t t = wp->tab;
     sessions_notify_pane(core, "pane-title-changed", pane);
     sessions_server_redraw_window_borders(core, t);

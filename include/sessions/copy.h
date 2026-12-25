@@ -185,6 +185,9 @@ struct sessions_copy_mode {
     bool dirty;
     // A drag is held at an edge, so the drag timer repeats it.
     bool drag_timer;
+    // The n or N a search was last repeated with, and when (sessions_copy_typed); 0 for none.
+    platform_key_code repeat_key;
+    uint64_t repeat_at;
 };
 
 // --- Starting and ending -------------------------------------------------------------------------
@@ -221,6 +224,13 @@ void sessions_copy_drag_release(struct sessions_core *core, uint32_t client, con
 // A count for the mode's next command (wme->prefix, send-keys -N with no keys): false if the pane
 // isn't in copy mode.
 bool sessions_copy_set_prefix(struct sessions_core *core, uint32_t pane, uint32_t n);
+
+// Whether key, pressed at now (platform_timer_ms) over the pane in copy mode, is typing for its program: then copy mode
+// has ended, so the pane shows its bottom, and the caller gives the program the key, after *before where that isn't 0.
+// Typing is a character, Enter, Tab or BackSpace. Over a selection every key stays the mode's; over a search's matches
+// n and N do, and only characters are typing. *before is an n or N that began a word: "npm" typed over a search.
+bool sessions_copy_typed(struct sessions_core *core, uint32_t pane, platform_key_code key, uint64_t now,
+                         platform_key_code *before);
 
 // --- The hand-over (window-copy.c's HAVE_SERVER_UPGRADE part) ------------------------------------
 

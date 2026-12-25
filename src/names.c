@@ -55,6 +55,13 @@ void sessions_names_check(struct sessions_core *core, uint32_t tab) {
     w->name_time = now;
     sessions_objects_disarm(core, SESSIONS_TIMER_NAME, tab);
     wp->flags &= ~SESSIONS_PANE_CHANGED;
+    uint64_t wait;
+    (void)sessions_pane_front(wp, &wait);
+    if (wait != 0) {
+        // Looked at again once the app in front counts.
+        wp->flags |= SESSIONS_PANE_CHANGED;
+        sessions_objects_arm(core, SESSIONS_TIMER_NAME, tab, wait);
+    }
 
     // format_window_name: automatic-rename-format against the tab and its active pane.
     struct buf name;

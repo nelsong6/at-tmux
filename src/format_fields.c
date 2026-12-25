@@ -1232,6 +1232,11 @@ static void fields_pane_current_command(const struct sessions_format_tree *ft, s
     if (p->pty == nullptr || !platform_pty_current_command(p->pty, &cmd)) {
         buf_clear(&cmd);
     }
+    uint64_t wait;
+    str front = sessions_pane_front(p, &wait);
+    if (cmd.len == 0 && wait == 0) {
+        buf_put(&cmd, front);
+    }
     if (cmd.len == 0) {
         // The pane's app, by its name, else its shell.
         sessions_pane_app(ft->core, p, &cmd);
