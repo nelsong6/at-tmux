@@ -15,6 +15,7 @@
 #include "platform/thread.h"
 
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 
 // The most fields a line takes, the socket included.
@@ -31,18 +32,23 @@ struct log_line {
     struct buf values[LOG_FIELDS];
 };
 
-// Everything below is the process's, behind log_lock: the platform's threads log too.
+// Everything below is the process's, behind log_lock: the platform's threads log too. The loop takes it on each pass, so nobody
+// holds it while a line goes to the sessions log's file.
 static struct platform_mutex log_lock = PLATFORM_MUTEX_INIT;
-static int32_t log_level_now;
-static bool log_file_open;
+static _Atomic int32_t log_level_now; // these two are asked without it, for each line that isn't logged
+static atomic_bool log_file_open;
 static struct platform_file log_file;
 static struct buf log_socket_path;
-static bool log_record_open;
-static struct logline_logger log_record;
 static struct log_line *log_errors;
 static size_t log_errors_len;
 static size_t log_errors_cap;
 static void (*log_crashed)(str why);
+
+// The sessions log has a lock of its own: a line may wait for a disk that something else keeps busy, and who writes another waits
+// with it. Taken with no other lock held, and by nobody that a key waits for.
+static struct platform_mutex log_record_lock = PLATFORM_MUTEX_INIT;
+static atomic_bool log_record_open; // asked without it
+static struct logline_logger log_record;
 
 // What sessions_log_event_later was given (struct log_line), and the thread that writes it. The loop's own.
 static struct platform_queue *log_later;
@@ -69,13 +75,13 @@ static void log_line_drop(struct log_line *l) {
 }
 
 void sessions_log_open_record(str path) {
-    platform_mutex_lock(&log_lock);
+    platform_mutex_lock(&log_record_lock);
     if (log_record_open) {
         logline_close(&log_record);
     }
     logline_logger_open(&log_record, path);
     log_record_open = true;
-    platform_mutex_unlock(&log_lock);
+    platform_mutex_unlock(&log_record_lock);
 }
 
 void sessions_log_set_socket(str path) {
@@ -106,14 +112,29 @@ void sessions_log_record_value(str value, struct buf *out) {
     }
 }
 
+// The socket every line names, appended to out.
+static void log_socket(struct buf *out) {
+    platform_mutex_lock(&log_lock);
+    buf_put(out, buf_str(&log_socket_path));
+    platform_mutex_unlock(&log_lock);
+}
+
+static void log_record_write(enum logline_level level, str message, const struct logline_field *shown, size_t n) {
+    platform_mutex_lock(&log_record_lock);
+    if (log_record_open) {
+        logline_log(&log_record, level, message, shown, n);
+    }
+    platform_mutex_unlock(&log_record_lock);
+}
+
 // Writes one line of the sessions log (log_record): the message, then key and value pairs (an
-// absent value leaves its field out), then the socket. Called with log_lock held.
+// absent value leaves its field out), then the socket.
 static void log_record_line(enum logline_level level, str message, const struct sessions_log_field *fields,
                             size_t count) {
     if (!log_record_open) {
         return;
     }
-    struct buf values[LOG_FIELDS];
+    struct buf values[LOG_FIELDS], socket;
     struct logline_field shown[LOG_FIELDS];
     size_t n = 0;
     for (size_t i = 0; i < count && n < LOG_FIELDS - 1; i++) {
@@ -125,9 +146,12 @@ static void log_record_line(enum logline_level level, str message, const struct 
         shown[n] = (struct logline_field){fields[i].key, buf_str(&values[n])};
         n++;
     }
-    shown[n] = (struct logline_field){STR("socket"), buf_str(&log_socket_path)};
-    logline_log(&log_record, level, message, shown, n + 1);
+    buf_init(&socket, alloc_heap());
+    log_socket(&socket);
+    shown[n] = (struct logline_field){STR("socket"), buf_str(&socket)};
+    log_record_write(level, message, shown, n + 1);
     if (level == logline_level_error) {
+        platform_mutex_lock(&log_lock);
         if (log_errors_len == log_errors_cap) {
             size_t cap = log_errors_cap == 0 ? 4 : log_errors_cap * 2;
             log_errors = log_errors == nullptr ? ALLOC(alloc_heap(), struct log_line, cap)
@@ -135,26 +159,23 @@ static void log_record_line(enum logline_level level, str message, const struct 
             log_errors_cap = cap;
         }
         log_line_keep(&log_errors[log_errors_len++], message, shown, n + 1);
+        platform_mutex_unlock(&log_lock);
     }
+    buf_drop(&socket);
     for (size_t i = 0; i < n; i++) {
         buf_drop(&values[i]);
     }
 }
 
 void sessions_log_message(str message, const struct sessions_log_field *fields, size_t count) {
-    platform_mutex_lock(&log_lock);
     log_record_line(logline_level_error, message, fields, count);
-    platform_mutex_unlock(&log_lock);
 }
 
 void sessions_log_event(str message, const struct sessions_log_field *fields, size_t count) {
-    platform_mutex_lock(&log_lock);
     log_record_line(logline_level_info, message, fields, count);
-    platform_mutex_unlock(&log_lock);
 }
 
-// The writer's thread. It writes without log_lock, which the loop takes on each pass: a slow disk then holds up this
-// thread alone (a logger is any thread's to call).
+// The writer's thread: a slow disk holds up this one alone.
 static void log_later_write(void *arg) {
     struct platform_queue *q = arg;
     struct log_line l;
@@ -168,18 +189,16 @@ static void log_later_write(void *arg) {
             l.values[i] = masked;
             shown[i] = (struct logline_field){buf_str(&l.keys[i]), buf_str(&l.values[i])};
         }
-        logline_log(&log_record, logline_level_info, buf_str(&l.message), shown, l.count);
+        log_record_write(logline_level_info, buf_str(&l.message), shown, l.count);
         log_line_drop(&l);
     }
 }
 
 void sessions_log_event_later(str message, const struct sessions_log_field *fields, size_t count) {
-    platform_mutex_lock(&log_lock);
     const bool open = log_record_open;
     struct buf socket;
     buf_init(&socket, alloc_heap());
-    buf_put(&socket, buf_str(&log_socket_path));
-    platform_mutex_unlock(&log_lock);
+    log_socket(&socket);
     struct error err;
     if (open && log_later == nullptr) {
         log_later = platform_queue_new(alloc_heap(), sizeof(struct log_line));
@@ -218,9 +237,7 @@ void sessions_log_settle(void) {
 }
 
 void sessions_log_platform_line(enum logline_level level, str text) {
-    platform_mutex_lock(&log_lock);
     log_record_line(level, text, nullptr, 0);
-    platform_mutex_unlock(&log_lock);
 }
 
 void sessions_log_platform_fields(enum logline_level level, str message, const struct logline_field *fields,
@@ -230,9 +247,7 @@ void sessions_log_platform_fields(enum logline_level level, str message, const s
     for (size_t i = 0; i < n; i++) {
         own[i] = (struct sessions_log_field){fields[i].key, fields[i].value, false};
     }
-    platform_mutex_lock(&log_lock);
     log_record_line(level, message, own, n);
-    platform_mutex_unlock(&log_lock);
 }
 
 void sessions_log_raise_errors(struct sessions_core *core) {
@@ -267,10 +282,7 @@ void sessions_log_add_level(void) {
 }
 
 int32_t sessions_log_level(void) {
-    platform_mutex_lock(&log_lock);
-    int32_t level = log_level_now;
-    platform_mutex_unlock(&log_lock);
-    return level;
+    return log_level_now;
 }
 
 // Called with log_lock held.
@@ -318,12 +330,14 @@ static void log_errors_drop(void) {
 
 void sessions_log_end(void) {
     sessions_log_settle();
-    platform_mutex_lock(&log_lock);
-    log_close_file();
+    platform_mutex_lock(&log_record_lock);
     if (log_record_open) {
         logline_close(&log_record);
         log_record_open = false;
     }
+    platform_mutex_unlock(&log_record_lock);
+    platform_mutex_lock(&log_lock);
+    log_close_file();
     if (log_socket_path.a != nullptr) {
         buf_drop(&log_socket_path);
         log_socket_path = (struct buf){0};
@@ -334,10 +348,7 @@ void sessions_log_end(void) {
 }
 
 bool sessions_log_enabled(void) {
-    platform_mutex_lock(&log_lock);
-    bool open = log_file_open;
-    platform_mutex_unlock(&log_lock);
-    return open;
+    return log_file_open;
 }
 
 void sessions_log_vis(str s, struct buf *out) {
