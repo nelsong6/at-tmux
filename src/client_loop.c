@@ -418,6 +418,13 @@ void sessions_server_client_loop(struct sessions_core *core) {
             sessions_mode_style_changed(core, panes.items[i]);
         }
     }
+    // The tabs' names, before the clients are drawn: a name found after them would wait for a next pass, and in a quiet world
+    // nothing brings one (the bar said "vim" until the next key, long after vim had ended).
+    for (size_t i = 0; i < tabs.len; i++) {
+        if (sessions_core_tab(core, tabs.items[i]) != nullptr) {
+            sessions_names_check(core, tabs.items[i]);
+        }
+    }
     // The clients. No mode of this build updates with the status line, so check_modes has
     // nothing to do.
     loop_ids(core, &core->clients, &clients);
@@ -442,11 +449,6 @@ void sessions_server_client_loop(struct sessions_core *core) {
         p = sessions_core_pane(core, panes.items[i]);
         if (p != nullptr) {
             p->flags &= ~(SESSIONS_PANE_REDRAW | SESSIONS_PANE_REDRAWSCROLLBAR);
-        }
-    }
-    for (size_t i = 0; i < tabs.len; i++) {
-        if (sessions_core_tab(core, tabs.items[i]) != nullptr) {
-            sessions_names_check(core, tabs.items[i]);
         }
     }
     // Theme updates.

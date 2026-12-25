@@ -61,8 +61,7 @@ void sessions_objects_timer(struct sessions_core *core, uint8_t kind, uint32_t n
         sessions_alerts_callback(core);
         break;
     case SESSIONS_TIMER_NAME:
-        // The loop checks names on its way out of every pass (server_loop); the timer only wakes
-        // it.
+        // The loop checks names in every pass, before it draws (sessions_server_client_loop); the timer only wakes it.
         break;
     case SESSIONS_TIMER_SESSION_LOCK:
         sessions_session_lock_timer(core, n);
