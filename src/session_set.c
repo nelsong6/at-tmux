@@ -3052,7 +3052,7 @@ static void set_job_end(struct sessions_core *core, bool done) {
             struct sessions_log_field fields[] = {{STR("result"), buf_str(&result), false}};
             sessions_log_message(STR("session restore had problems"), fields, 1);
         }
-        set_job_show(core, buf_str(&result), -1);
+        set_job_show(core, buf_str(&result), problem ? 0 : -1); // what didn't come back is there until a key
         if (!undone) {
             for (size_t i = 0; i < job->files.len && i < job->nsnaps; i++) {
                 set_archive(core, &job->snaps[i], str_eq(set_at(&job->files, i), STR(SET_PREVIOUS)));
@@ -3111,7 +3111,7 @@ void sessions_restore_set_start_failed(struct sessions_core *core, str cause) {
     sessions_server_add_message(core, buf_str(&message));
     struct sessions_log_field fields[] = {{STR("cause"), cause, false}};
     sessions_log_message(STR("tab reopen started a shell"), fields, 1);
-    set_job_show(core, buf_str(&message), -1);
+    set_job_show(core, buf_str(&message), 0);
     buf_drop(&message);
 }
 

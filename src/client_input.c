@@ -90,7 +90,9 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
     bool read_only = c != nullptr && sessions_client_has(c, SESSIONS_CLIENT_READONLY);
     if (!read_only) {
         const bool passes = c != nullptr && sessions_client_types(c, key);
-        if (sessions_status_message_active(core, client)) {
+        // That the window has the focus, or has lost it, isn't a key: a message stays, and the pane is told.
+        const bool focus = key == PLATFORM_KEYC_FOCUS_IN || key == PLATFORM_KEYC_FOCUS_OUT;
+        if (!focus && sessions_status_message_active(core, client)) {
             if (sessions_status_message_ignore_keys(core, client)) {
                 input_taken(core, client, key, "a message");
                 buf_drop(&event->buf);

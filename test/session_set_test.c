@@ -146,8 +146,10 @@ TEST(the_set_home_kept_comes_back_beside_the_sessions_opened_meanwhile) {
     while (sessions_restore_set_restoring(core)) {
         sessions_restore_set_timer(core, SESSIONS_TIMER_SET_STEP, 0);
     }
+    sessions_client_focus(core, window, true); // the window came up: no key
     CHECK(sessions_status_message_active(core, window));
     sessions_client_fire_key(core, window, 'x', STR("x"));
+    CHECK(!sessions_status_message_active(core, window));
     EXPECT_EQ(sessions_core_pane(core, 3)->ntyped_ahead, 1U);
 
     // Bytes that aren't a save are refused, saying so.
