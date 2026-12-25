@@ -122,6 +122,16 @@ void sessions_server_status_session(struct sessions_core *core, uint32_t session
     }
 }
 
+// The bar of every window: the row of sessions says of each whether it has an alert, whichever is in front there.
+void sessions_server_status_all(struct sessions_core *core) {
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        struct sessions_client *c = fn_client_at(core, i);
+        if (c->has_session) {
+            c->flags |= SESSIONS_CLIENT_REDRAWSTATUS;
+        }
+    }
+}
+
 void sessions_server_status_session_group(struct sessions_core *core, uint32_t session) {
     struct sessions_id_list group = {0};
     fn_group_of(core, session, &group);
@@ -408,7 +418,7 @@ STATUS static enum status fn_link_clear(struct sessions_core *core, uint32_t w, 
     bool was_current = ds->has_current && ds->current == (uint32_t)dst_idx;
     wl = sessions_session_winlink(ds, (uint32_t)dst_idx);
     if (wl != nullptr) {
-        wl->flags &= ~SESSIONS_WINLINK_ALERTFLAGS;
+        sessions_winlink_quiet(core, wl);
     }
     sessions_id_list_remove(&ds->last, (uint32_t)dst_idx);
     sessions_winlink_remove(core, dst, (uint32_t)dst_idx);

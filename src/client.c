@@ -577,7 +577,7 @@ static void client_clear_current_alerts(struct sessions_core *core, uint32_t ses
     }
     struct sessions_winlink *wl = sessions_session_winlink(s, s->current);
     if (wl != nullptr) {
-        wl->flags &= ~SESSIONS_WINLINK_ALERTFLAGS;
+        sessions_winlink_quiet(core, wl);
     }
 }
 

@@ -845,7 +845,7 @@ static enum sessions_cmd_result session_cmd_kill(struct sessions_core *core, str
         struct sessions_session *ss = sessions_core_session(core, s);
         for (size_t i = 0; i < vt_map_count(&ss->tabs); i++) {
             struct sessions_winlink *wl = vt_map_at(&ss->tabs, i);
-            wl->flags &= ~SESSIONS_WINLINK_ALERTFLAGS;
+            sessions_winlink_quiet(core, wl);
             struct sessions_tab *t = sessions_core_tab(core, wl->tab);
             if (t != nullptr) {
                 t->flags &= ~SESSIONS_TAB_ALERTFLAGS;

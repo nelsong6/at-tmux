@@ -118,6 +118,14 @@ void sessions_winlink_stack_remove(struct sessions_core *core, uint32_t session,
     }
 }
 
+// wl's alerts are over: the row of sessions, which says them, is every window's.
+void sessions_winlink_quiet(struct sessions_core *core, struct sessions_winlink *wl) {
+    if ((wl->flags & SESSIONS_WINLINK_ALERTFLAGS) != 0) {
+        wl->flags &= ~SESSIONS_WINLINK_ALERTFLAGS;
+        sessions_server_status_all(core);
+    }
+}
+
 void sessions_winlink_clear_flags(struct sessions_core *core, uint32_t session, uint32_t idx) {
     const struct sessions_session *s = sessions_core_session(core, session);
     const struct sessions_winlink *wl0 = s == nullptr ? nullptr : sessions_session_winlink(s, idx);
@@ -140,9 +148,8 @@ void sessions_winlink_clear_flags(struct sessions_core *core, uint32_t session, 
     for (size_t i = 0; i < n; i++) {
         struct sessions_session *ls = sessions_core_session(core, links[i].session);
         struct sessions_winlink *wl = ls == nullptr ? nullptr : sessions_session_winlink(ls, links[i].idx);
-        if (wl != nullptr && (wl->flags & SESSIONS_WINLINK_ALERTFLAGS) != 0) {
-            wl->flags &= ~SESSIONS_WINLINK_ALERTFLAGS;
-            sessions_server_status_session(core, links[i].session);
+        if (wl != nullptr) {
+            sessions_winlink_quiet(core, wl);
         }
     }
     ALLOC_DROP(core->a, links, n);
