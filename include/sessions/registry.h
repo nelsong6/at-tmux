@@ -125,6 +125,7 @@ struct sessions_app_starting {
     size_t env_count;
     const struct platform_env_var *env;
     const uint32_t *umask; // of the shell it was typed in; nullptr: ix's own
+    const int32_t *command_status; // how the command ended that a move carried ahead of this pane's shell; nullptr: none
 };
 // What a watch on an app run is told (sessions_app_starter's watch): borrowed for the call.
 struct sessions_app_told {
