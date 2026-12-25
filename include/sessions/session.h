@@ -156,6 +156,7 @@ void sessions_winlink_stack_push(struct sessions_core *core, uint32_t session, u
 void sessions_winlink_stack_remove(struct sessions_core *core, uint32_t session, uint32_t idx);
 // The tab's alerts are seen, in every session showing it.
 void sessions_winlink_clear_flags(struct sessions_core *core, uint32_t session, uint32_t idx);
+void sessions_winlink_quiet(struct sessions_core *core, struct sessions_winlink *wl);
 // Makes room at idx (or after it) by moving the run of tabs from there up one; the index made
 // free, or false. idx nullptr is none.
 bool sessions_winlink_shuffle_up(struct sessions_core *core, uint32_t session, const uint32_t *idx, bool before,

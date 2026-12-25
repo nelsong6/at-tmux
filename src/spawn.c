@@ -574,7 +574,7 @@ enum status sessions_spawn_window(struct sessions_core *core, struct sessions_sp
         if (existing != nullptr) {
             uint32_t t = existing->tab;
             // Not session_detach, which would destroy a session this empties.
-            existing->flags &= ~SESSIONS_WINLINK_ALERTFLAGS;
+            sessions_winlink_quiet(core, existing);
             sessions_notify_session_tab(core, "tab-unlinked", s, t);
             sessions_winlink_stack_remove(core, s, idx);
             sessions_winlink_remove(core, s, idx);

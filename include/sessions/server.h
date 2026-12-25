@@ -340,13 +340,14 @@ void sessions_client_tty_facts(const struct sessions_client *c, struct sessions_
 
 // A client redrawn whole, or its status line (server_redraw_client, server_status_client); a
 // session's clients, or its group's (server_redraw_session, _group); their status lines
-// (server_status_session, _group); a tab's clients, their borders, the status lines of every
+// (server_status_session, _group), or every client's (_all); a tab's clients, their borders, the status lines of every
 // session with it (server_redraw_window, _borders, server_status_window).
 void sessions_server_redraw_client(struct sessions_core *core, uint32_t client);
 void sessions_server_redraw_session(struct sessions_core *core, uint32_t session);
 void sessions_server_redraw_session_group(struct sessions_core *core, uint32_t session);
 void sessions_server_status_session(struct sessions_core *core, uint32_t session);
 void sessions_server_status_session_group(struct sessions_core *core, uint32_t session);
+void sessions_server_status_all(struct sessions_core *core);
 void sessions_server_redraw_window(struct sessions_core *core, uint32_t tab);
 void sessions_server_redraw_window_borders(struct sessions_core *core, uint32_t tab);
 void sessions_server_status_window(struct sessions_core *core, uint32_t tab);
