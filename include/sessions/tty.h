@@ -149,6 +149,7 @@ void sessions_ttyw_putcode_ss(struct sessions_ttyw *w, enum sessions_term_code c
 bool sessions_ttyw_has(const struct sessions_ttyw *w, enum sessions_term_code code);
 void sessions_ttyw_putc(struct sessions_ttyw *w, uint8_t ch);
 void sessions_ttyw_putn(struct sessions_ttyw *w, str bytes, uint32_t width);
+void sessions_ttyw_goes_on(struct sessions_ttyw *w);
 void sessions_ttyw_set_title(struct sessions_ttyw *w, str title);
 void sessions_ttyw_set_path(struct sessions_ttyw *w, str path);
 void sessions_ttyw_force_cursor_colour(struct sessions_ttyw *w, int32_t c);

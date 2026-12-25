@@ -219,6 +219,21 @@ static void typed_style(const struct lang_style *s, struct vt_grid_cell *gc) {
     gc->attr = attr;
 }
 
+// Before run's cell at x, the row's last, is written: whether the row's text goes on in the next. A window hears of that with
+// the cell (tty_cmd_cell), and a cell as it was isn't sent, so one is made to differ when the mark alone does.
+static void typed_row_ends(struct vt_screen *s, const struct lang_run *run, uint32_t x, const struct vt_grid_cell *gc) {
+    struct vt_grid_line *gl = vt_grid_get_line(&s->grid, s->grid.hsize + run->row);
+    if (((gl->flags & VT_GRID_LINE_WRAPPED) != 0) == run->wraps) {
+        return;
+    }
+    gl->flags ^= VT_GRID_LINE_WRAPPED;
+    if (gc->data.width == 1) {
+        struct vt_grid_cell other = *gc;
+        other.attr ^= VT_ATTR_BRIGHT;
+        vt_grid_view_set_cell(&s->grid, x, run->row, &other);
+    }
+}
+
 static void typed_run(struct vt_screen_write *w, struct vt_write_target *h, const struct lang_run *run) {
     struct vt_screen *s = h->screen;
     if (run->row >= s->grid.sy) {
@@ -250,16 +265,16 @@ static void typed_run(struct vt_screen_write *w, struct vt_write_target *h, cons
         if (x + gc.data.width > sx) {
             break;
         }
+        if (x + gc.data.width == sx) {
+            typed_row_ends(s, run, x, &gc);
+        }
         vt_screen_write_cell(w, h, &gc);
         x += gc.data.width;
     }
-    // The cells reach the grid before its row's flag is set, so the flag isn't written over.
     vt_screen_write_collect_end(w, h);
-    struct vt_grid_line *gl = vt_grid_get_line(&s->grid, s->grid.hsize + run->row);
     if (run->wraps) {
-        gl->flags |= VT_GRID_LINE_WRAPPED;
-    } else if (x >= sx) {
-        gl->flags &= ~VT_GRID_LINE_WRAPPED;
+        // A row that goes on after a blank a wide character didn't fit in.
+        vt_grid_get_line(&s->grid, s->grid.hsize + run->row)->flags |= VT_GRID_LINE_WRAPPED;
     }
 }
 

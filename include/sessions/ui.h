@@ -155,6 +155,10 @@ bool sessions_status_history_file(const struct sessions_core *core, struct buf *
 bool sessions_status_message_active(const struct sessions_core *core, uint32_t client);
 // Its message takes keys (MESSAGE_IGNORE_KEYS).
 bool sessions_status_message_ignore_keys(const struct sessions_core *core, uint32_t client);
+// Its message holds the screen still until a key takes it off, having no time of its own.
+bool sessions_status_message_holds(const struct sessions_core *core, uint32_t client);
+// The screen beside its message goes on, the message staying its time.
+void sessions_status_message_thaw(struct sessions_core *core, uint32_t client);
 // Its message cleared (status_message_clear).
 void sessions_status_message_clear(struct sessions_core *core, uint32_t client);
 // A client shows a question on its answer line (c->prompt_string != NULL).

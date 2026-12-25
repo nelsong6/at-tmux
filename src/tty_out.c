@@ -181,6 +181,16 @@ void sessions_ttyw_putn(struct sessions_ttyw *w, str bytes, uint32_t width) {
     tty_out_backend_put(w, bytes, width, true);
 }
 
+// The cells just put end their row, whose text goes on in the next: the window opens a link over both, and copies them, as
+// one line.
+void sessions_ttyw_goes_on(struct sessions_ttyw *w) {
+    struct sessions_draw_terminal dt;
+    if (w->tty->cx >= w->tty->sx && sessions_ttyw_draw_begin(w, &dt)) {
+        w->tty->backend.ops->goes_on(w->tty->backend.data, &dt);
+        sessions_ttyw_draw_end(w, &dt);
+    }
+}
+
 void sessions_ttyw_set_title(struct sessions_ttyw *w, str title) {
     struct sessions_draw_terminal dt;
     if (sessions_ttyw_draw_begin(w, &dt)) {

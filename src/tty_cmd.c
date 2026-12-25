@@ -624,6 +624,15 @@ static void tty_cmd_alignmenttest(struct sessions_ttyw *w, const struct vt_tty_c
     }
 }
 
+// The cells written end before column end: whether that is their row's end, and the row goes on in the next.
+static void tty_cmd_row_ends(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, const struct tty_cmd_env *e,
+                             uint32_t end) {
+    const struct vt_screen *s = end < ctx->sx ? nullptr : sessions_tty_src_get(w->core, e->src);
+    if (s != nullptr && (sessions_tty_src_line_flags(s, ctx->ocy) & VT_GRID_LINE_WRAPPED) != 0) {
+        sessions_ttyw_goes_on(w);
+    }
+}
+
 static void tty_cmd_cell(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, const struct tty_cmd_env *e) {
     const struct vt_grid_cell *gcp = &ctx->cell;
     uint32_t px = ctx->xoff + ctx->ocx - ctx->wox;
@@ -665,6 +674,7 @@ static void tty_cmd_cell(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, 
     sessions_ttyw_margin_off(w);
     tty_cmd_cursor_pane_unless_wrap(w, ctx, ctx->ocx, ctx->ocy);
     sessions_ttyw_cell(w, &ctx->cell, &ctx->defaults, e->palette, e->hl);
+    tty_cmd_row_ends(w, ctx, e, ctx->ocx + gcp->data.width);
 
     // A placeholder written is its image cell, drawn over the blank.
     struct vt_image_placeholder ph;
@@ -721,6 +731,7 @@ static void tty_cmd_cells(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
         size_t to = from + rnx < cp.len ? from + rnx : cp.len;
         if (from < to) {
             sessions_ttyw_putn(w, str_slice(cp, from, to - from), rnx);
+            tty_cmd_row_ends(w, ctx, e, cx + rnx);
         }
     }
 }
@@ -897,12 +908,6 @@ static void tty_cmd_run(struct sessions_ttyw *w, enum vt_tty_cmd cmd, const stru
         break;
     case VT_TTY_REVERSE_INDEX:
         tty_cmd_reverseindex(w, ctx, &e);
-        break;
-    case VT_TTY_SET_SELECTION:
-        if (ctx->data.kind == VT_CTX_DATA_SELECTION) {
-            str data = ctx->data.data;
-            sessions_ttyw_set_selection(w, ctx->data.flags, str_slice(data, 0, ctx->num < data.len ? ctx->num : data.len));
-        }
         break;
     case VT_TTY_RAW_STRING:
         // Passthrough is bytes for a terminal's parser; the window has none.

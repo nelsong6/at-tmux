@@ -17,6 +17,7 @@
 #include "sessions/format_draw.h"
 #include "vt/input_keys.h"
 #include "vt/grid.h"
+#include "sessions/ids.h"
 #include "vt/image_kitty.h"
 #include "vt/image_sixel.h"
 #include "sessions/layout.h"
@@ -246,26 +247,33 @@ static bool input_pane_kitty(void *self, str data, struct buf *reply) {
                                 reply);
 }
 
+// The windows that show the pane get the text at once, beside what is drawn there: a window or a pane that waits to be
+// drawn again is no reason to lose it.
 void sessions_input_pane_set_clipboard(struct sessions_core *core, uint32_t pane, str flags, str data) {
-    struct sessions_pane *wp = input_pane_wp(core, pane);
-    struct input_pane_write pw = {.core = core, .pane = pane};
-    bool mode_shows = wp->nmodes != 0;
-    struct vt_screen other;
-    struct vt_screen *s = &wp->base;
-    if (mode_shows) {
-        // A mode's screen holds nothing this write collected; only its size is read.
-        const struct vt_screen *ms = sessions_mode_screen(wp->modes[0]);
-        vt_screen_init(&other, wp->a, ms->grid.sx, ms->grid.sy, 0);
-        s = &other;
+    const struct sessions_pane *wp = input_pane_wp(core, pane);
+    if (wp->layout_cell == SESSIONS_NO_CELL) {
+        return;
     }
-    struct vt_write_target h = input_pane_write_target(&pw, s, true);
-    struct vt_screen_write sw;
-    vt_screen_write_start(&sw, &h);
-    vt_screen_write_set_selection(&sw, &h, flags, data);
-    vt_screen_write_stop(&sw, &h);
-    if (mode_shows) {
-        vt_screen_drop(&other);
+    const uint32_t tab = wp->tab;
+    struct sessions_id_list clients = {0};
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
+        uint32_t s;
+        const struct sessions_session *session =
+            sessions_client_session(e->client, &s) ? sessions_core_session(core, s) : nullptr;
+        uint32_t shown;
+        if (session != nullptr && sessions_session_current_tab(session, &shown) && shown == tab &&
+            (e->client->flags & SESSIONS_CLIENT_SUSPENDED) == 0) {
+            sessions_id_list_push(core->a, &clients, e->id);
+        }
     }
+    for (size_t i = 0; i < clients.len; i++) {
+        struct sessions_ttyw w;
+        if (sessions_ttyw_get(core, clients.items[i], &w)) {
+            sessions_ttyw_set_selection(&w, flags, data);
+        }
+    }
+    sessions_id_list_drop(core->a, &clients);
 }
 
 // A pane's OSC 52: sessions_input_pane_set_clipboard, then pane-set-clipboard.

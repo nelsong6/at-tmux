@@ -92,6 +92,7 @@ struct sessions_client_status {
     bool has_message;
     // Keys go on to the pane while the message shows.
     bool message_ignore_keys;
+    bool message_holds; // the screen stands still until a key takes it off
     // The message is drawn as plain text, its #[...] not styles.
     bool message_ignore_styles;
     // The interval timer is running.

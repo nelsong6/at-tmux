@@ -385,6 +385,9 @@ void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src sr
         last = gcp;
         i += empty != 0 ? empty : gcp.data.width;
     }
+    if (px + nx == ssx && gl != nullptr && (gl->flags & VT_GRID_LINE_WRAPPED) != 0) {
+        sessions_ttyw_goes_on(w);
+    }
     buf_drop(&run.bytes);
     if (run.ends != nullptr) {
         ALLOC_DROP(a, run.ends, run.cap);

@@ -13,6 +13,7 @@
 #include "sessions/events.h"
 #include "sessions/ids.h"
 #include "sessions/key_bindings.h"
+#include "sessions/mouse.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
 #include "sessions/server.h"
@@ -90,9 +91,16 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
     bool read_only = c != nullptr && sessions_client_has(c, SESSIONS_CLIENT_READONLY);
     if (!read_only) {
         const bool passes = c != nullptr && sessions_client_types(c, key);
-        // That the window has the focus, or has lost it, isn't a key: a message stays, and the pane is told.
+        // That the window has the focus, or has lost it, isn't a key: a message stays, and the pane is told. Nor is the
+        // mouse's moving or a button let go, which come right after the click a message answers.
         const bool focus = key == PLATFORM_KEYC_FOCUS_IN || key == PLATFORM_KEYC_FOCUS_OUT;
-        if (!focus && sessions_status_message_active(core, client)) {
+        const bool mouse =
+            key == PLATFORM_KEYC_MOUSE && (sessions_mouse_drag(event->m.b) || sessions_mouse_release(event->m.b));
+        const bool no_key = focus || (mouse && !sessions_status_message_holds(core, client));
+        if (mouse && no_key) {
+            sessions_status_message_thaw(core, client); // what is being dragged shows
+        }
+        if (!no_key && sessions_status_message_active(core, client)) {
             if (sessions_status_message_ignore_keys(core, client)) {
                 input_taken(core, client, key, "a message");
                 buf_drop(&event->buf);
