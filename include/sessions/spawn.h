@@ -84,5 +84,8 @@ STATUS enum status sessions_spawn_app_start(struct sessions_core *core, uint32_t
 // The folder a program starts in, appended to out: its own (nullptr: "."), else home, else the root
 // on Unix (as Unix's chdir fallbacks, and Windows' GetFileAttributes check).
 void sessions_spawn_start_folder(const str *cwd, struct buf *out);
+// folder, appended to out; one of Windows' form, from a save made there, as its place on this PC (D:/repos is /d/repos), or
+// home where it has none here, and true. It isn't absolute on Linux: joined to the session's folder it grew at each start.
+bool sessions_spawn_folder_here(str folder, struct buf *out);
 
 #endif

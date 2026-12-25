@@ -116,11 +116,13 @@ static void server_upcall_not_opened(str target, str why) {
 
 static void server_upcall_fields(enum logline_level level, str message, const struct platform_log_field *fields,
                                  size_t count) {
-    // platform's fields are logline's: key and value.
+    // platform's fields are logline's: key and value, of those that are there.
     struct logline_field own[16];
-    size_t n = count < 16 ? count : 16;
-    for (size_t i = 0; i < n; i++) {
-        own[i] = (struct logline_field){.key = fields[i].key, .value = fields[i].value};
+    size_t n = 0;
+    for (size_t i = 0; i < count && n < 16; i++) {
+        if (fields[i].present) {
+            own[n++] = (struct logline_field){.key = fields[i].key, .value = fields[i].value};
+        }
     }
     sessions_log_platform_fields(level, message, own, n);
 }
