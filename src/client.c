@@ -167,6 +167,11 @@ bool sessions_client_name(const struct sessions_core *core, uint32_t client, str
 
 void sessions_client_cwd(const struct sessions_core *core, const uint32_t *client, const uint32_t *session,
                          struct buf *out) {
+    // Typed in ix's shell: where that is, as tmux takes it from whoever calls it.
+    if (core->typed_in.len != 0) {
+        buf_put(out, core->typed_in);
+        return;
+    }
     const struct sessions_client *c = client == nullptr ? nullptr : sessions_core_client(core, *client);
     if (c != nullptr && !c->has_session && c->has_cwd) {
         buf_put(out, buf_str(&c->cwd));

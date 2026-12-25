@@ -138,7 +138,9 @@ static void function_work(struct sessions_core *core, void *data) {
                               str_from(lang_commands[action.function].name));
     }
     sessions_actions_push(core->a, &actions, action);
+    core->typed_in = how->folder;
     sessions_run(core, &origin, &actions);
+    core->typed_in = (str){0};
     core->by = was;
 }
 
