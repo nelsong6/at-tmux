@@ -135,6 +135,8 @@ struct sessions_draw_backend_ops {
     // One character of width cells, and bytes making width cells.
     void (*put)(void *data, struct sessions_draw_terminal *dt, str bytes, uint32_t width);
     void (*putn)(void *data, struct sessions_draw_terminal *dt, str bytes, uint32_t width);
+    // The row the last put or putn filled to its edge goes on in the next (a soft wrap).
+    void (*goes_on)(void *data, struct sessions_draw_terminal *dt);
     void (*control)(void *data, struct sessions_draw_terminal *dt, uint8_t ch);
     void (*clear)(void *data, struct sessions_draw_terminal *dt, uint32_t px, uint32_t py, uint32_t nx, uint32_t ny);
     // A row's size (grid line flags' SIZE bits).

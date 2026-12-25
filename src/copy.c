@@ -471,16 +471,18 @@ void sessions_copy_take_lines(struct sessions_core *core, uint32_t pane, const s
     backing.cy = p->base.cy;
     backing.rupper = 0;
     backing.rlower = sy - 1;
+    // Until now the mode had the rows the pane shows, below those its own grid kept as it got smaller: what was marked among
+    // them moves by as many as are above now more than then (or fewer: the sums wrap).
+    const uint32_t moved = lines->above - c->backing.grid.hsize;
     vt_screen_drop(&c->backing);
     c->backing = backing;
     if (c->awaits_lines) {
-        // Until now the mode had the rows the pane shows alone: what it marked among them is below the rest.
-        c->sely += lines->above;
-        c->endsely += lines->above;
-        c->selry += lines->above;
-        c->endselry += lines->above;
-        c->dy += lines->above;
-        c->my += lines->above;
+        c->sely += moved;
+        c->endsely += moved;
+        c->selry += moved;
+        c->endselry += moved;
+        c->dy += moved;
+        c->my += moved;
         if (c->screen.has_sel) {
             sessions_copy_set_selection(c, false, true);
         }

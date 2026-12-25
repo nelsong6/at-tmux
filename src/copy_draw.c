@@ -227,6 +227,13 @@ void sessions_copy_render(struct sessions_copy_mode *c, const struct sessions_co
                 vt_screen_write_cell(&w, &h, &gc);
             }
         }
+        // A row that goes on in the next does so here too, but the top one with the position written over its end.
+        const struct vt_grid_line *from = vt_grid_peek_line(&c->backing.grid, fy);
+        struct vt_grid_line *to = vt_grid_get_line(&c->screen.grid, c->screen.grid.hsize + py);
+        to->flags &= ~VT_GRID_LINE_WRAPPED;
+        if (from != nullptr && (py != 0 || !has_position)) {
+            to->flags |= from->flags & VT_GRID_LINE_WRAPPED;
+        }
     }
     if (c->screen.rupper < c->screen.rlower && has_position) {
         // format_draw from the top left of the view.
