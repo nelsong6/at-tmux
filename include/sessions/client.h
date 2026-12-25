@@ -293,6 +293,8 @@ void sessions_client_paste(struct sessions_core *core, uint32_t client, str byte
 #define SESSIONS_TYPING_MS 2000U
 // How long ago he last typed in any window; UINT64_MAX for never.
 uint64_t sessions_typed_ago(const struct sessions_core *core);
+// The same, for any thread: in any window this process has shown.
+uint64_t sessions_typed_ago_here(void);
 // client is typed in now, by key or paste: whether that is for what is under its overlay.
 bool sessions_client_types(struct sessions_client *c, platform_key_code key);
 // To pane, whatever is in front.

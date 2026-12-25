@@ -39,6 +39,8 @@
 #include "platform/desktop.h"
 #include "platform/file.h"
 
+#include <stdatomic.h>
+
 static int client_compare_tab(const void *key, const void *entry) {
     uint32_t a = *(const uint32_t *)key;
     uint32_t b = *(const uint32_t *)entry;
@@ -359,11 +361,19 @@ uint64_t sessions_typed_ago(const struct sessions_core *core) {
     return last == 0 ? UINT64_MAX : platform_timer_ms() - last;
 }
 
+static _Atomic uint64_t typed_last; // on platform_timer_ms(); 0 for never
+
+uint64_t sessions_typed_ago_here(void) {
+    const uint64_t last = atomic_load(&typed_last);
+    return last == 0 ? UINT64_MAX : platform_timer_ms() - last;
+}
+
 bool sessions_client_types(struct sessions_client *c, platform_key_code key) {
     const uint64_t now = platform_timer_ms();
     const bool typing = c->typed_at != 0 && now - c->typed_at < SESSIONS_TYPING_MS;
     if (!sessions_input_is_mouse_key(key)) {
         c->typed_at = now;
+        atomic_store(&typed_last, now);
     }
     return c->overlay != nullptr && c->overlay->ops->passes != nullptr &&
            c->overlay->ops->passes(c->overlay->data, key, typing);
