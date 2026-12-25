@@ -484,3 +484,36 @@ void sessions_key_lookup_key(struct buf *out, platform_key_code key, bool with_f
 void sessions_key_name(struct buf *out, platform_key_code key) {
     sessions_key_lookup_key(out, key, false);
 }
+
+void sessions_key_words(struct buf *out, platform_key_code key) {
+    static const struct {
+        platform_key_code key;
+        const char *words;
+    } own[] = {
+        {PLATFORM_KEYC_BTAB, "Tab"},        {PLATFORM_KEYC_PPAGE, "PgUp"}, {PLATFORM_KEYC_NPAGE, "PgDn"},
+        {PLATFORM_KEYC_IC, "Insert"},       {PLATFORM_KEYC_DC, "Delete"},  {PLATFORM_KEYC_BSPACE, "Backspace"},
+    };
+    platform_key_code base = key & PLATFORM_KEYC_MASK_KEY;
+    bool held = (key & (PLATFORM_KEYC_CTRL | PLATFORM_KEYC_META | PLATFORM_KEYC_SUPER)) != 0;
+    if ((key & PLATFORM_KEYC_CTRL) != 0) {
+        buf_put(out, STR("Ctrl+"));
+    }
+    if ((key & PLATFORM_KEYC_META) != 0) {
+        buf_put(out, STR("Alt+"));
+    }
+    if ((key & PLATFORM_KEYC_SUPER) != 0) {
+        buf_put(out, STR("Win+"));
+    }
+    // A letter held with Ctrl, Alt or Win is written as its key says it: M-T is Alt+Shift+T, M-t Alt+T.
+    if ((key & PLATFORM_KEYC_SHIFT) != 0 || base == PLATFORM_KEYC_BTAB || (held && base >= 'A' && base <= 'Z')) {
+        buf_put(out, STR("Shift+"));
+    }
+    for (size_t i = 0; i < sizeof own / sizeof own[0]; i++) {
+        if (own[i].key == base) {
+            buf_put(out, str_from(own[i].words));
+            return;
+        }
+    }
+    bool letter = base >= 'a' && base <= 'z' && (held || (key & PLATFORM_KEYC_SHIFT) != 0);
+    sessions_key_name(out, letter ? base - 'a' + 'A' : base);
+}
