@@ -1088,6 +1088,26 @@ static void set_put_set(struct sessions_save_save *w, void *context) {
     w->set = context;
 }
 
+static void set_put_set_soon(void *write, void *part) {
+    ((struct sessions_save_save *)write)->set = ((const struct sessions_save_save *)part)->set;
+}
+
+// set_change of the set while tabs run: it changes as a tab or a pane's program does, on the loop that answers keys, which
+// waits for no disk.
+static bool set_change_soon(struct sessions_core *core, struct sessions_save_set *m) {
+    struct save_file *f = set_save(core);
+    if (f == nullptr || save_lent()) {
+        return false;
+    }
+    const struct sessions_save_save part = {.set = m};
+    struct error err = {0};
+    if (save_update_soon(f, &sessions_save_save_desc, &part, set_put_set_soon, &err) != status_ok) {
+        set_log_error(STR("the session set's save can't be written"), &err);
+        return false;
+    }
+    return true;
+}
+
 static void set_put_tried(struct sessions_save_save *w, void *context) {
     w->tried = *(const bool *)context;
 }
@@ -1577,7 +1597,7 @@ static bool set_write(struct sessions_core *core, str sessions, int64_t closed, 
     if (sessions_set_parse_snap(buf_str(&text), &snap)) {
         struct sessions_save_set m;
         set_message(a, &snap, &m);
-        written = set_change(core, set_put_set, &m);
+        written = closed == 0 && stopped == 0 ? set_change_soon(core, &m) : set_change(core, set_put_set, &m);
         set_lines_drop(a, &m.windows);
         sessions_set_snap_drop(&snap);
     }
@@ -1616,7 +1636,7 @@ static bool set_client_can_show(const struct sessions_client *c) {
 
 static void set_offer_soon(struct sessions_core *core);
 
-// ss_flush: write the set if anything in it has changed since the last one written. A write that fails is tried
+// ss_flush: write the set if anything in it has changed since the last one written. One that can't be begun is tried
 // again a second later. Nothing is written while the saves are lent to a new build in a move: one that fails calls
 // sessions_restore_set_changed as the old build carries on.
 static void set_flush(struct sessions_core *core) {
