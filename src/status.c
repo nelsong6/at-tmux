@@ -335,6 +335,12 @@ void sessions_status_pop_screen(struct sessions_core *core, uint32_t client) {
 
 // --- Messages -----------------------------------------------------------------------------------
 
+// How long a person needs to read text, found on the line they weren't looking at.
+static int64_t status_read_ms(str text) {
+    const size_t ms = 1000 + text.len * 50;
+    return ms < 8000 ? (int64_t)ms : 8000;
+}
+
 void sessions_status_message_set_for(struct sessions_core *core, const uint32_t *client, int64_t delay,
                                      bool ignore_styles, bool ignore_keys, bool no_freeze, str text) {
     sessions_log_debug("status_message_set: %.*s", STATUS_S(text));
@@ -359,6 +365,10 @@ void sessions_status_message_set_for(struct sessions_core *core, const uint32_t 
     if (delay == -1) {
         uint32_t s;
         delay = status_session(core, c, &s) ? status_number(core, s, STR("display-time")) : 0;
+        if (delay != 0 && !ignore_keys && delay < status_read_ms(text)) {
+            delay = status_read_ms(text);
+            no_freeze = true; // the panes go on meanwhile
+        }
     }
     if (delay > 0) {
         sessions_ui_disarm(core, SESSIONS_TIMER_MESSAGE, c);
