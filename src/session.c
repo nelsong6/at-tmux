@@ -15,12 +15,15 @@
 #include "sessions/resize.h"
 #include "sessions/server.h"
 #include "sessions/spawn.h"
+#include "sessions/start.h"
 #include "sessions/tab.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
 #include "vt/utf8.h"
 
 #include "platform/core.h"
+#include "platform/file.h"
+#include "platform/folders.h"
 
 // A winlink's index and tab, copied out of a session's map while it changes.
 struct session_link {
@@ -129,6 +132,20 @@ struct sessions_id_list sessions_session_by_name(const struct sessions_core *cor
     return l;
 }
 
+// Where a session's tabs and splits start, appended to out: cwd. The home folder is what it got where its own wasn't there (a
+// folder of Windows', or no repos folder yet): Nelson's repos folder, where this PC has one now.
+static void session_folder(str cwd, struct buf *out) {
+    (void)sessions_spawn_folder_here(cwd, out);
+    struct buf home;
+    buf_init(&home, out->a);
+    const str repos = platform_folder(platform_folder_repos);
+    if (sessions_find_home(&home) && str_eq(buf_str(out), buf_str(&home)) && platform_is_dir(repos)) {
+        buf_clear(out);
+        buf_put(out, repos);
+    }
+    buf_drop(&home);
+}
+
 uint32_t sessions_session_create(struct sessions_core *core, const str *prefix, const str *name, str cwd,
                                  struct sessions_environment *environment, struct sessions_options *options,
                                  const str *tio) {
@@ -165,7 +182,7 @@ uint32_t sessions_session_create(struct sessions_core *core, const str *prefix, 
     s->id = id;
     s->order = order;
     buf_init(&s->cwd, a);
-    (void)sessions_spawn_folder_here(cwd, &s->cwd);
+    session_folder(cwd, &s->cwd);
     s->created = now;
     s->last_attached = now;
     s->activity = now;
