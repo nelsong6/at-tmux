@@ -211,8 +211,11 @@ static uint32_t alerts_check(struct sessions_core *core, uint32_t tab, const str
             continue;
         }
         if (!s->has_current || s->current != idx || s->attached == 0) {
-            wl->flags |= k->wl_flag;
-            sessions_server_status_session(core, session);
+            // Only a new flag changes the bar: a program that rings without end costs the windows nothing.
+            if ((wl->flags & k->wl_flag) == 0) {
+                wl->flags |= k->wl_flag;
+                sessions_server_status_all(core);
+            }
         }
         if (!alerts_action_applies(core, session, idx, k->action)) {
             continue;
