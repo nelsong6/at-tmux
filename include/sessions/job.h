@@ -118,10 +118,6 @@ struct sessions_job_run {
 // The job, nullptr for none.
 struct sessions_job *sessions_job_get(const struct sessions_core *core, uint32_t id);
 
-// job_start: a program's words, with no session, no shell line and no environment of its own.
-bool sessions_job_start(struct sessions_core *core, const str *argv, size_t argc, const str *cwd,
-                        const struct sessions_job_callbacks *cb, uint32_t flags, uint32_t sx, uint32_t sy,
-                        uint32_t *id);
 // job_run: starts a job, its number into *id; false if it can't start (cb's data then freed).
 bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run *r,
                       const struct sessions_job_callbacks *cb, uint32_t *id);

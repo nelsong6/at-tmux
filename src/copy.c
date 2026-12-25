@@ -458,6 +458,9 @@ void sessions_copy_take_lines(struct sessions_core *core, uint32_t pane, const s
     uint32_t sy = p->base.grid.sy;
     struct vt_screen backing;
     vt_screen_init(&backing, c->a, p->base.grid.sx, lines->above + sy, lines->above);
+    // Its cells name their links by the pane's numbers, as the view's do.
+    vt_hyperlinks_drop(backing.hyperlinks);
+    backing.hyperlinks = vt_hyperlinks_share(p->base.hyperlinks);
     struct vt_write_target h = {.screen = &backing};
     struct vt_screen_write w;
     vt_screen_write_start(&w, &h);

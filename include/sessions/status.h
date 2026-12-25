@@ -147,7 +147,7 @@ void sessions_status_sessions_relayout(struct sessions_core *core);
 void sessions_status_push_screen(struct sessions_core *core, uint32_t client);
 void sessions_status_pop_screen(struct sessions_core *core, uint32_t client);
 // Shows a message (status_message_set), or with no client records it in the message log. delay
-// -1 is display-time, 0 until a key, else milliseconds.
+// -1 is display-time, or longer if its text takes longer to read, 0 until a key, else milliseconds.
 void sessions_status_message_set_for(struct sessions_core *core, const uint32_t *client, int64_t delay,
                                      bool ignore_styles, bool ignore_keys, bool no_freeze, str text);
 // Draws the status lines into the client's status screen (status_redraw): whether they changed.

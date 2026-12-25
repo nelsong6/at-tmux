@@ -18,8 +18,6 @@
 #include "platform/file.h"
 #include "platform/system.h"
 #include "sessions/core.h"
-#include "sessions/environment.h"
-#include "sessions/job.h"
 #include "sessions/log.h"
 #include "sessions/options.h"
 #include "sessions/tab.h"
@@ -65,101 +63,6 @@ bool sessions_sound_decide(const struct sessions_core *core, const struct sessio
     return true;
 }
 
-// The players tried, in order (cmd_play_sound_players).
-#ifdef __APPLE__
-static const char *const sound_players[] = {"afplay"};
-#else
-static const char *const sound_players[] = {"pw-play", "paplay", "aplay"};
-#endif
-
-bool sessions_sound_find_player(str path, bool (*executable)(str), str *out) {
-    for (size_t p = 0; p < sizeof sound_players / sizeof sound_players[0]; p++) {
-        str player = str_from(sound_players[p]);
-        size_t at = 0;
-        while (at <= path.len) {
-            size_t end = at;
-            while (end < path.len && path.ptr[end] != ':') {
-                end++;
-            }
-            if (end > at) {
-                str dir = str_slice(path, at, end - at);
-                char full[1024];
-                int n = snprintf(full, sizeof full, "%.*s/%.*s", (int)dir.len, dir.ptr, (int)player.len, player.ptr);
-                if (n > 0 && (size_t)n < sizeof full && executable((str){.ptr = full, .len = (size_t)n})) {
-                    *out = player;
-                    return true;
-                }
-            }
-            at = end + 1;
-        }
-    }
-    return false;
-}
-
-void sessions_sound_job_ended(struct sessions_core *core, uint32_t job) {
-    struct sessions_commands_state *st = core->commands;
-    if (st->has_sound_job && st->sound_job == job) {
-        st->has_sound_job = false;
-    }
-}
-
-#ifdef _WIN32
-// Plays the file without waiting: Windows' PlaySound.
-static bool sound_start(struct sessions_core *core, str path, struct buf *cause) {
-    (void)core;
-    struct error err;
-    if (platform_play_sound(path, &err) != status_ok) {
-        buf_format(cause, "can't play %.*s", (int)path.len, path.ptr);
-        return false;
-    }
-    return true;
-}
-#else
-// _PATH_DEFPATH.
-#define SOUND_DEFAULT_PATH "/usr/bin:/bin"
-
-// A player is a file there: the platform has no execute-bit check, and a player that won't run
-// fails to start as a job anyway.
-static bool sound_executable(str path) {
-    return platform_is_file(path);
-}
-
-static void sound_job_complete(struct sessions_core *core, uint32_t job, void *data) {
-    (void)data;
-    sessions_sound_job_ended(core, job);
-}
-
-// Plays the file without waiting: the first player found on the global PATH, as a job; one still
-// playing is ended first.
-static bool sound_start(struct sessions_core *core, str path, struct buf *cause) {
-    str path_var = STR(SOUND_DEFAULT_PATH);
-    const struct sessions_environment_entry *e = sessions_environment_find(core->environment, STR("PATH"));
-    if (e != nullptr && e->has_value) {
-        path_var = buf_str(&e->value);
-    }
-    str player;
-    if (!sessions_sound_find_player(path_var, sound_executable, &player)) {
-        buf_format(cause, "no sound player found to play %.*s", (int)path.len, path.ptr);
-        return false;
-    }
-    struct sessions_commands_state *st = core->commands;
-    if (st->has_sound_job) {
-        st->has_sound_job = false;
-        sessions_job_free(core, st->sound_job);
-    }
-    const str argv[2] = {player, path};
-    const struct sessions_job_callbacks cb = {.complete = sound_job_complete};
-    uint32_t job;
-    if (!sessions_job_start(core, argv, 2, nullptr, &cb, SESSIONS_JOB_NOWAIT, 0, 0, &job)) {
-        buf_format(cause, "can't start %.*s", (int)player.len, player.ptr);
-        return false;
-    }
-    st->has_sound_job = true;
-    st->sound_job = job;
-    return true;
-}
-#endif
-
 static bool sound_readable(str path) {
     struct platform_file f;
     struct error err;
@@ -192,17 +95,13 @@ enum sessions_cmd_result sessions_commands_sound_play(struct sessions_core *core
         sessions_sink_failf(sink, "can't read %.*s", (int)path.len, path.ptr);
         return SESSIONS_CMD_ERROR;
     }
-    struct buf cause;
-    buf_init(&cause, sink->a);
-    enum sessions_cmd_result result = SESSIONS_CMD_NORMAL;
-    if (sound_start(core, path, &cause)) {
-        sound_record(core, has_tab, tab, path, nullptr);
-    } else {
-        sessions_sink_fail(sink, buf_str(&cause));
-        result = SESSIONS_CMD_ERROR;
+    struct error err;
+    if (platform_play_sound(path, &err) != status_ok) {
+        sessions_sink_fail(sink, error_text(&err));
+        return SESSIONS_CMD_ERROR;
     }
-    buf_drop(&cause);
-    return result;
+    sound_record(core, has_tab, tab, path, nullptr);
+    return SESSIONS_CMD_NORMAL;
 }
 
 enum status sessions_sound_play_for(struct sessions_core *core, bool has_tab, uint32_t tab, str path, const str *reason,
@@ -225,17 +124,11 @@ enum status sessions_sound_play_for(struct sessions_core *core, bool has_tab, ui
         error_set(err, "can't read %.*s", (int)path.len, path.ptr);
         return status_failed;
     }
-    struct buf cause;
-    buf_init(&cause, core->a);
-    enum status st = status_ok;
-    if (sound_start(core, path, &cause)) {
-        sound_record(core, has_tab, tab, path, nullptr);
-    } else {
-        error_set(err, "%.*s", (int)cause.len, cause.ptr);
-        st = status_failed;
+    if (platform_play_sound(path, err) != status_ok) {
+        return status_failed;
     }
-    buf_drop(&cause);
-    return st;
+    sound_record(core, has_tab, tab, path, nullptr);
+    return status_ok;
 }
 
 static enum sessions_cmd_result sound_cmd_play(struct sessions_core *core, struct sessions_sink *sink,
