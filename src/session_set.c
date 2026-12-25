@@ -3922,8 +3922,21 @@ void sessions_restore_set_upgraded(struct sessions_core *core, const str *offer)
     }
 }
 
+// Whether the world has no session of the person's (hidden ones are a run's own).
+static bool set_nobody_there(const struct sessions_core *core) {
+    bool nobody = true;
+    for (size_t i = 0; i < vt_map_count(&core->sessions) && nobody; i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
+        nobody = sessions_session_hidden(e->session);
+    }
+    return nobody;
+}
+
 void sessions_restore_set_moved(struct sessions_core *core) {
-    if (set_state(core)->has_offer_carried) {
+    struct sessions_set_state *st = set_state(core);
+    // The old build began with the PC and nobody has signed in since: the set before it is still to come back.
+    st->upgraded = st->upgraded && !set_nobody_there(core);
+    if (st->has_offer_carried) {
         set_offer_soon(core);
     }
 }

@@ -449,7 +449,7 @@ struct sessions_set_state {
     bool has_offer_client;
     bool offer_pending;
     // This server took over a running one (upgrade-server): the world wasn't lost, so it rebuilds
-    // nothing unasked.
+    // nothing unasked. Not set where that one had no session yet: it is as one that starts.
     bool upgraded;
     bool has_offer_carried;
     // The set's save (ix/save's "sessions", src/session_set.c's set_save), opened the first time it is needed;
