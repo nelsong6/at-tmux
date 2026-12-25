@@ -92,6 +92,8 @@ struct sessions_core {
     // By what the core acts now, and how many such calls there have been (did.h).
     struct sessions_by by;
     uint64_t acts;
+    // The folder ix's shell is in, while a function typed there is called (calls.h); empty: none is. Borrowed.
+    str typed_in;
     // The startup config is being read (sessions_cfg_start).
     bool config_reading;
     // When the core was made, in nanoseconds since the epoch.

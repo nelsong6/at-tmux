@@ -234,6 +234,7 @@ struct sessions_call_function {
     size_t count;
     bool has_caller;
     uint32_t caller;
+    str folder; // the one its shell is in: a file it names and a program it starts are from there; empty: where ix is
 };
 // Calls it on the core's thread, as a person's command (struct sessions_origin's command): what it printed is appended
 // to out, a line each; its failure is the call's (sessions_call_failed, its text), as is words that are no call of
