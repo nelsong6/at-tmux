@@ -799,7 +799,7 @@ static bool set_window_line(struct sessions_core *core, uint32_t s, uint32_t idx
             // What can't be run again is named, for the restore to say it came back as a shell.
             buf_clear(&v);
             if (sp != nullptr && sp->run != nullptr) {
-                sessions_pane_program(sp, &v);
+                sessions_pane_app(core, sp, &v);
             } else if (sp != nullptr && !set_pane_is_shell(core, sp)) {
                 struct platform_buf_list ran;
                 platform_buf_list_init(&ran, a);
