@@ -68,6 +68,7 @@
 #include "sessions/pane.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
+#include "sessions/spawn.h"
 #include "sessions/status.h"
 #include "sessions/tab.h"
 #include "sessions/ui.h"
@@ -2109,13 +2110,14 @@ struct lang_program *sessions_set_resume_program(struct allocator *a, str id) {
     return p;
 }
 
-struct lang_app_run *sessions_set_resume_run(struct allocator *a, str folder, str id) {
+struct lang_app_run *sessions_set_resume_run(struct allocator *a, str folder, bool windows, str id) {
     if (id.len == 0 || str_starts_with(id, STR("codex:"))) {
         return nullptr;
     }
     if (str_starts_with(id, STR(SESSIONS_SET_SHELL_ID))) {
         size_t tag = STR(SESSIONS_SET_SHELL_ID).len;
-        struct lang_shell_resume resume = {.id = str_slice(id, tag, set_minus(id.len, tag))};
+        struct lang_shell_resume resume = {.id = str_slice(id, tag, set_minus(id.len, tag)),
+                                           .folder = windows ? folder : (str){0}};
         struct lang_app_run shell = {0};
         lang_app_run_set_shell_resume(&shell, &resume);
         return lang_copy(a, &lang_app_run_desc, &shell);
@@ -2272,7 +2274,11 @@ static bool set_pane_native(const struct platform_buf_list *f, size_t at) {
 // The run of the pane whose fields start at at, typed, as a new run from a: its Claude session resumed in
 // claude-harness's window, else its start command's run; nullptr for neither.
 static struct lang_app_run *set_pane_run_at(struct allocator *a, const struct platform_buf_list *f, size_t at) {
-    struct lang_app_run *run = sessions_set_resume_run(a, set_at(f, at), set_at(f, set_plus(at, 1)));
+    struct buf folder;
+    buf_init(&folder, a);
+    const bool windows = sessions_spawn_folder_here(set_at(f, at), &folder);
+    struct lang_app_run *run = sessions_set_resume_run(a, buf_str(&folder), windows, set_at(f, set_plus(at, 1)));
+    buf_drop(&folder);
     return run != nullptr ? run : sessions_set_pane_run(a, set_at(f, set_plus(at, 3)));
 }
 

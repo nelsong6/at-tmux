@@ -165,7 +165,7 @@ uint32_t sessions_session_create(struct sessions_core *core, const str *prefix, 
     s->id = id;
     s->order = order;
     buf_init(&s->cwd, a);
-    buf_put(&s->cwd, cwd);
+    (void)sessions_spawn_folder_here(cwd, &s->cwd);
     s->created = now;
     s->last_attached = now;
     s->activity = now;

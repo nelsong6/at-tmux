@@ -21,6 +21,7 @@
 #include "sessions/world_shell.h"
 
 #include "platform/file.h"
+#include "platform/folders.h"
 #include "platform/process.h"
 #include "platform/pty.h"
 #include "platform/reactor.h"
@@ -165,6 +166,22 @@ void sessions_spawn_start_folder(const str *cwd, struct buf *out) {
     buf_drop(&home);
 }
 
+bool sessions_spawn_folder_here(str folder, struct buf *out) {
+    struct buf here;
+    buf_init(&here, out->a);
+    // Not a Linux folder with such a step in its name; one that isn't absolute would be looked for in ix's own folder.
+    const bool windows = platform_folder_from_windows(folder, &here) &&
+                         !(platform_path_is_absolute(folder) && platform_is_dir(folder));
+    if (windows) {
+        const str place = buf_str(&here);
+        sessions_spawn_start_folder(&place, out);
+    } else {
+        buf_put(out, folder);
+    }
+    buf_drop(&here);
+    return windows;
+}
+
 // The pane's words replaced by argv's, typed: the app, then its words.
 static void spawn_set_words(struct sessions_pane *wp, const str *argv, size_t argc) {
     for (size_t i = 0; i < wp->nwords; i++) {
@@ -224,9 +241,13 @@ static void spawn_complete(struct sessions_core *core, const struct sessions_spa
 static bool spawn_cwd(struct sessions_core *core, const struct sessions_spawn_context *sc, const uint32_t *ts,
                       struct buf *out) {
     if (sc->cwd != nullptr) {
+        struct buf given;
+        buf_init(&given, core->a);
+        sessions_format_expand_context(core, sc->client, ts, nullptr, nullptr, *sc->cwd, &given);
         struct buf cwd;
         buf_init(&cwd, core->a);
-        sessions_format_expand_context(core, sc->client, ts, nullptr, nullptr, *sc->cwd, &cwd);
+        (void)sessions_spawn_folder_here(buf_str(&given), &cwd);
+        buf_drop(&given);
         if (platform_path_is_absolute(buf_str(&cwd))) {
             buf_put(out, buf_str(&cwd));
         } else {
