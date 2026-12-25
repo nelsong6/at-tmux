@@ -1260,6 +1260,7 @@ static bool pane_cmd_break_out(struct sessions_core *core, struct sessions_sink 
         sessions_sink_fail(sink, error_text(&err));
         return false;
     }
+    sessions_did_opened(core, *w);
     return true;
 }
 

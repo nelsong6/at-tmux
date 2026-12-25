@@ -132,8 +132,14 @@ static void function_work(struct sessions_core *core, void *data) {
     }
     struct sessions_actions actions;
     sessions_actions_init(&actions);
+    const struct sessions_by was = core->by;
+    if (action.kind == SESSIONS_ACTION_FUNCTION) {
+        (void)sessions_by_set(core, SESSIONS_BY_COMMAND, PLATFORM_KEYC_NONE,
+                              str_from(lang_commands[action.function].name));
+    }
     sessions_actions_push(core->a, &actions, action);
     sessions_run(core, &origin, &actions);
+    core->by = was;
 }
 
 enum status sessions_call_function(struct sessions_door_line *line, const struct sessions_call_function *how,

@@ -33,6 +33,10 @@ void sessions_log_set_crash_hook(void (*hook)(str why));
 void sessions_log_message(str message, const struct sessions_log_field *fields, size_t count);
 // Something the server did worth checking later, not a failure (log_event).
 void sessions_log_event(str message, const struct sessions_log_field *fields, size_t count);
+// The same for what a key does: the line is copied, and a thread of the log's own writes it. On the loop's thread only,
+// as is settle, which waits until all of them are written.
+void sessions_log_event_later(str message, const struct sessions_log_field *fields, size_t count);
+void sessions_log_settle(void);
 // The platform's lines, at their own level (its log and log_fields upcalls).
 void sessions_log_platform_line(enum logline_level level, str text);
 void sessions_log_platform_fields(enum logline_level level, str message, const struct logline_field *fields,

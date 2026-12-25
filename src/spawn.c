@@ -233,6 +233,7 @@ static void spawn_complete(struct sessions_core *core, const struct sessions_spa
     }
     if ((sc->flags & SESSIONS_SPAWN_NONOTIFY) == 0) {
         sessions_notify_tab(core, "window-layout-changed", t);
+        sessions_did_split(core, sc->has_wp0 ? &sc->wp0 : nullptr, new_wp);
     }
 }
 
@@ -625,7 +626,10 @@ enum status sessions_spawn_window(struct sessions_core *core, struct sessions_sp
     uint32_t pane;
     if (sessions_spawn_pane(core, sc, &pane, err) != status_ok) {
         if (!respawn && sc->has_wl) {
+            // It never opened, so nobody closes it.
+            const struct sessions_by was = sessions_by_set(core, SESSIONS_BY_NOBODY, PLATFORM_KEYC_NONE, STR(""));
             sessions_winlink_remove(core, s, sc->wl);
+            core->by = was;
         }
         return status_failed;
     }
@@ -651,10 +655,12 @@ enum status sessions_spawn_window(struct sessions_core *core, struct sessions_sp
     }
 
     if ((sc->flags & SESSIONS_SPAWN_DETACHED) == 0) {
+        sessions_did_rested(core);
         sessions_session_select(core, s, wl);
     }
     if (has_w) {
         sessions_notify_session_tab(core, "tab-linked", s, w);
+        sessions_did_opened(core, w);
     }
     sessions_session_group_synchronize_from(core, s);
     *wl_out = wl;

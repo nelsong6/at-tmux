@@ -280,6 +280,7 @@ void sessions_server_close_pane(struct sessions_core *core, uint32_t pane) {
     if (sessions_menus_close(core, pane)) {
         return; // what is up in it goes first
     }
+    sessions_did_ask_to_close(core, pane);
 #ifdef _WIN32
     if ((p->flags & SESSIONS_PANE_EXITED) == 0 && p->pty != nullptr) {
         platform_pty_close(p->pty);

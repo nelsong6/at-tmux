@@ -589,6 +589,9 @@ int32_t sessions_session_set_current(struct sessions_core *core, uint32_t sessio
     sessions_tab_update_activity(core, new_tab);
     sessions_tty_update_window_offset(core, new_tab);
     sessions_notify_session(core, "session-tab-changed", session);
+    if (s->attached != 0) {
+        sessions_did_front(core, has_old_tab ? &old_tab : nullptr, new_tab);
+    }
     return 0;
 }
 

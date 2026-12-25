@@ -459,7 +459,7 @@ static void palette_closed(struct sessions_core *core, int32_t status, const str
     sessions_action_clone(core->a, &action, &p->picks[id].action);
     // For the tab it was opened from, which may have gone with the menu's tab.
     const struct sessions_found *current = sessions_find_valid(core, &p->target) ? &p->target : nullptr;
-    sessions_action_run_now(core, &p->tc, current, nullptr, &action);
+    sessions_did_pick(core, &p->tc, current, nullptr, &action);
 }
 
 static void palette_free(struct allocator *a, void *data) {

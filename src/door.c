@@ -7,6 +7,7 @@
 #include "sessions/core.h"
 #include "sessions/registry.h"
 
+#include "platform/heap.h"
 #include "platform/reactor.h"
 #include "platform/thread.h"
 
@@ -67,20 +68,27 @@ bool sessions_door_line_call(struct sessions_door_line *line, void (*call)(struc
 struct door_waited {
     void (*call)(struct sessions_core *core, void *data);
     void *data;
+    str app; // whose thread waits, empty for ix's own
     struct platform_queue *done; // a byte once call has run
 };
 
 // On the loop: the call, then the app told.
 static void door_run_waited(struct sessions_core *core, void *data) {
     struct door_waited *w = data;
+    const struct sessions_by was = sessions_by_set(core, SESSIONS_BY_APP, PLATFORM_KEYC_NONE, w->app);
     w->call(core, w->data);
+    core->by = was;
     uint8_t ran = 1;
     (void)platform_queue_send(w->done, &ran);
 }
 
 bool sessions_door_line_run(struct sessions_door_line *line, void (*call)(struct sessions_core *core, void *data),
                             void *data) {
-    struct door_waited w = {.call = call, .data = data, .done = platform_queue_new(line->a, 1)};
+    const struct platform_app *app = platform_app_current();
+    struct door_waited w = {.call = call,
+                            .data = data,
+                            .app = app != nullptr ? str_from(platform_app_name(app)) : STR(""),
+                            .done = platform_queue_new(line->a, 1)};
     bool posted = sessions_door_line_call(line, door_run_waited, &w);
     if (posted) {
         // Posted, it is run: on a pass of the loop, or as the door closes (sessions_door_finish).

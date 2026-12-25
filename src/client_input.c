@@ -117,7 +117,11 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
         }
         if (sessions_status_prompt_active(core, client)) {
             input_taken(core, client, key, "the answer line");
-            if (sessions_status_prompt_key(core, client, key) == 0) {
+            // What the answer does is his, by a key that isn't told: it is what he typed.
+            const struct sessions_by was = sessions_by_set(core, SESSIONS_BY_KEY, PLATFORM_KEYC_NONE, STR(""));
+            const int taken = sessions_status_prompt_key(core, client, key);
+            core->by = was;
+            if (taken == 0) {
                 buf_drop(&event->buf);
                 return false;
             }

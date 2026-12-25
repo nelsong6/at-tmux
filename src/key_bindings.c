@@ -555,7 +555,12 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
         } else if (client != nullptr) {
             sessions_find_from_client(core, *client, &press.current);
         }
+        const struct sessions_by was = core->by;
+        if (event != nullptr) {
+            (void)sessions_by_set(core, event->has_mouse ? SESSIONS_BY_MOUSE : SESSIONS_BY_KEY, event->key, STR(""));
+        }
         kb_call_all(core, &press, &binding->action, binding->repeat ? SESSIONS_RUN_REPEAT : 0);
+        core->by = was;
     }
 }
 
@@ -584,7 +589,9 @@ void sessions_key_bindings_desktop_pressed(struct sessions_core *core, platform_
     (void)foreground;
     bool in_front = (sessions_client_flags(client) & SESSIONS_CLIENT_FOCUSED) != 0;
 #endif
+    const struct sessions_by was = sessions_by_set(core, SESSIONS_BY_KEY, key, STR(""));
     pressed(core, key, &c, in_front);
+    core->by = was;
 }
 
 void sessions_key_bindings_client_attached(struct sessions_core *core, uint32_t client) {

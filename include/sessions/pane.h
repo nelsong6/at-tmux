@@ -11,6 +11,7 @@
 #include "vt/colour.h"
 #include "vt/grid.h"
 #include "vt/image_kitty.h"
+#include "sessions/did.h"
 #include "sessions/keys.h"
 #include "sessions/layout.h"
 #include "sessions/native.h"
@@ -117,6 +118,8 @@ struct sessions_pane {
     // since he asked (used). wanted stays: an app that ends well goes, whatever remain-on-exit says.
     bool close_asked, close_late, close_wanted, close_used;
     size_t close_rests;
+    // By what it was asked to close (did.h).
+    struct sessions_by close_by;
     // The app that has the channel when it isn't the pane's own (one typed in its shell), and since when: the pane's
     // program by name once that has lasted (sessions_pane_front), so one open for a moment doesn't name the tab.
     struct buf front;

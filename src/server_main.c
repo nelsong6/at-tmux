@@ -576,7 +576,7 @@ static void server_timer(struct sessions_core *core, platform_source_id id) {
         break;
     }
     // Each area's kinds: the objects 1-7, the UI 16-19, restore 20-24, copy
-    // mode's drag 25 and pause 27, a popup's parser 28, a move's kept keys 29, flight 32 and other pieces' through the registry, the terminal 0x70-0x7f.
+    // mode's drag 25 and pause 27, a popup's parser 28, a move's kept keys 29, a tab that has rested 30, flight 32 and other pieces' through the registry, the terminal 0x70-0x7f.
     if (kind >= 1 && kind <= 7) {
         sessions_objects_timer(core, kind, n);
     } else if (kind >= 16 && kind <= 19) {
@@ -589,6 +589,8 @@ static void server_timer(struct sessions_core *core, platform_source_id id) {
         sessions_copy_pause_timer(core, n);
     } else if (kind == SESSIONS_TIMER_POPUP_INPUT) {
         sessions_popup_input_timer(core, n);
+    } else if (kind == SESSIONS_TIMER_DID) {
+        sessions_did_rested(core);
     } else if (kind >= 0x70 && kind <= 0x7f) {
         sessions_tty_timer(core, kind, n);
     } else {
@@ -875,7 +877,9 @@ static void server_pane_exited(struct sessions_core *core, uint32_t wp, struct p
         p->flags |= SESSIONS_PANE_EXITED;
     }
     if (sessions_pane_destroy_ready(core, wp)) {
+        const struct sessions_by was = sessions_did_end(core, wp);
         sessions_server_destroy_pane(core, wp, true);
+        core->by = was;
     }
 }
 

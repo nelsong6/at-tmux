@@ -447,6 +447,7 @@ void sessions_client_hold_key_table(struct sessions_core *core, uint32_t client,
     if (c != nullptr) {
         c->hold_modifiers = modifiers;
         c->hold_release = release;
+        c->hold_by = core->by;
     } else if (release != nullptr) {
         sessions_actions_drop(core->a, release);
         ALLOC_DROP(core->a, release, 1);
@@ -475,13 +476,16 @@ void sessions_client_hold_timer(struct sessions_core *core, uint32_t client) {
     }
     struct sessions_actions *release = c->hold_release;
     c->hold_release = nullptr;
+    const struct sessions_by by = c->hold_by;
     sessions_client_set_key_table(core, client, nullptr);
     sessions_server_status_client(core, client);
     if (release != nullptr) {
         // Each called now.
+        const struct sessions_by was = sessions_by_set(core, by.kind, by.key, (str){by.with, by.len});
         for (size_t i = 0; i < release->len; i++) {
             sessions_action_run_now(core, &client, nullptr, nullptr, &release->items[i]);
         }
+        core->by = was;
         sessions_actions_drop(core->a, release);
         ALLOC_DROP(core->a, release, 1);
     }
@@ -597,9 +601,10 @@ void sessions_client_set_session(struct sessions_core *core, uint32_t client, co
         c->flags |= SESSIONS_CLIENT_FOCUSED;
     }
     const struct sessions_session *os = had ? sessions_core_session(core, old) : nullptr;
-    uint32_t tab;
-    if (os != nullptr && sessions_session_current_tab(os, &tab)) {
-        sessions_tab_update_focus(core, tab);
+    uint32_t from, tab;
+    const bool has_from = os != nullptr && sessions_session_current_tab(os, &from);
+    if (has_from) {
+        sessions_tab_update_focus(core, from);
     }
     if (session != nullptr) {
         uint32_t s = *session;
@@ -612,6 +617,7 @@ void sessions_client_set_session(struct sessions_core *core, uint32_t client, co
             }
             sessions_resize_recalculate_sizes(core);
             sessions_tab_update_focus(core, tab);
+            sessions_did_front(core, has_from ? &from : nullptr, tab);
         }
         sessions_session_update_activity(core, s, false, 0);
         sessions_session_theme_changed(core, &s);

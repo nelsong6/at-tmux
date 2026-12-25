@@ -492,7 +492,7 @@ static bool menu_chosen(struct sessions_core *core, uint32_t client, struct sess
         sessions_action_clone(core->a, &action, &item->action);
         const struct sessions_found *current = md->has_origin ? &md->origin.current : nullptr;
         const struct sessions_key_event *event = md->has_origin && md->origin.has_event ? &md->origin.event : nullptr;
-        sessions_action_run_now(core, &client, current, event, &action);
+        sessions_did_pick(core, &client, current, event, &action);
     }
     return true;
 }
@@ -1014,7 +1014,7 @@ static void menu_show_choice(struct sessions_core *core, uint32_t client, void *
     }
     struct sessions_action action;
     sessions_action_clone(core->a, &action, &ans->lines[line].action);
-    sessions_action_run_now(core, &client, nullptr, nullptr, &action);
+    sessions_did_pick(core, &client, nullptr, nullptr, &action);
 }
 
 static void menu_show_answer_drop(struct allocator *a, void *data) {

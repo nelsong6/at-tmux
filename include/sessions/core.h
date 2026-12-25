@@ -9,6 +9,7 @@
 
 #include "base.h"
 
+#include "sessions/did.h"
 #include "sessions/events.h"
 #include "sessions/ids.h"
 #include "vt/map.h"
@@ -88,6 +89,9 @@ struct sessions_core {
     struct sessions_pieces *pieces;
     // The door the apps' Worlds in process post through (door.h), or nullptr until asked for.
     struct sessions_door_state *door;
+    // By what the core acts now, and how many such calls there have been (did.h).
+    struct sessions_by by;
+    uint64_t acts;
     // The startup config is being read (sessions_cfg_start).
     bool config_reading;
     // When the core was made, in nanoseconds since the epoch.

@@ -11,6 +11,7 @@
 #include "base.h"
 
 #include "vt/colour.h"
+#include "sessions/did.h"
 #include "sessions/draw.h"
 #include "sessions/ids.h"
 #include "sessions/keys.h"
@@ -90,6 +91,8 @@ struct sessions_client {
     // A key table held until modifiers are released, and what then runs (nullptr for none).
     uint64_t hold_modifiers;
     struct sessions_actions *hold_release;
+    // By what the hold began, the key: what runs as it ends is by that too (did.h).
+    struct sessions_by hold_by;
     // The overlay it shows (chunk 12's); nullptr for none.
     struct sessions_overlay *overlay;
     // Each piece's own state for this client, by type.
