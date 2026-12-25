@@ -126,6 +126,41 @@ static void row_text(const struct vt_screen *s, uint32_t y, struct buf *out) {
 
 // --- Tests ---------------------------------------------------------------------------------------
 
+static void hears_key(struct allocator *a, struct lang_channel *ch, const char *text) {
+    struct lang_to_pane *to = app_hears(ch);
+    const struct lang_key *key = to != nullptr ? lang_to_pane_get_key(to) : nullptr;
+    const str *said = key != nullptr ? lang_key_get_text(key) : nullptr;
+    CHECK(said != nullptr && str_eq(*said, str_from(text)));
+    lang_free(a, &lang_to_pane_desc, to);
+}
+
+// What an app left unread as it let its pane go is the next one's to read (the shell it was typed in), before what is typed
+// while no app has the pane; also what is typed before the core has heard of that end.
+TEST(what_an_app_leaves_unread_is_the_next_ones) {
+    struct sessions_core *core = native_world();
+    struct allocator *a = core->a;
+    struct app first;
+    app_start(core, &first);
+    struct lang_from_pane *last = lang_new(a, &lang_from_pane_desc);
+    lang_from_pane_set_unread(last, lang_new(a, &lang_unread_desc));
+    struct lang_key *left = lang_new(a, &lang_key_desc);
+    lang_key_set_text(left, lang_str_copy(a, STR("a")));
+    lang_to_pane_set_key(lang_list_push(a, &lang_to_pane_desc, &lang_from_pane_get_unread(last)->typed), left);
+    lang_channel_end(first.channel, last);
+    sessions_native_key(core, 0, 'b');
+    sessions_door_run(core);
+    sessions_native_key(core, 0, 'c');
+    lang_world_free(first.world);
+
+    struct app next;
+    app_start(core, &next);
+    hears_key(a, next.channel, "a");
+    hears_key(a, next.channel, "b");
+    hears_key(a, next.channel, "c");
+    app_drop(core, &next);
+    sessions_core_drop(core);
+}
+
 TEST(a_native_app_draws_its_pane_and_is_sent_input_typed) {
     struct sessions_core *core = native_world();
     struct allocator *a = core->a;
