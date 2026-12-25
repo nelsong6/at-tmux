@@ -380,8 +380,8 @@ static void loop_check_redraw(struct sessions_core *core, uint32_t client) {
     if (c != nullptr && (c->flags & SESSIONS_CLIENT_ALLREDRAWFLAGS) != 0) {
         if (sessions_opts_session_number(core, &s, STR("set-titles")) != 0) {
             loop_set_title(core, client);
-            loop_set_path(core, client);
         }
+        loop_set_path(core, client); // the window looks there for a file that is clicked (Ctrl+click)
         sessions_screen_redraw_screen(core, client);
         // What it shows may have moved its spare space, or be another tab.
         sessions_core_raise(core, &(struct sessions_event){.kind = SESSIONS_EVENT_CLIENT_REDRAWN, .client = client});

@@ -370,6 +370,7 @@ void sessions_status_message_set_for(struct sessions_core *core, const uint32_t 
     buf_put(&st->message, text);
     st->has_message = true;
     st->message_ignore_keys = delay != 0 && ignore_keys;
+    st->message_holds = delay == 0 && !no_freeze;
     st->message_ignore_styles = ignore_styles;
 
     struct sessions_client *cm = sessions_core_client(core, c);
@@ -417,6 +418,11 @@ void sessions_status_message_clear(struct sessions_core *core, uint32_t client) 
 bool sessions_status_message_active(const struct sessions_core *core, uint32_t client) {
     const struct sessions_client_status *st = sessions_status_get(core, client);
     return st != nullptr && st->has_message;
+}
+
+bool sessions_status_message_holds(const struct sessions_core *core, uint32_t client) {
+    const struct sessions_client_status *st = sessions_status_get(core, client);
+    return st != nullptr && st->has_message && st->message_holds;
 }
 
 bool sessions_status_message_ignore_keys(const struct sessions_core *core, uint32_t client) {
