@@ -160,22 +160,11 @@ struct sessions_client *sessions_core_client(const struct sessions_core *core, u
 }
 
 void sessions_core_raise(struct sessions_core *core, const struct sessions_event *event) {
-    struct sessions_registry *r = core->registry;
-    // The listeners are taken out while they run, so each gets the whole core; one a listener
-    // registers meanwhile goes after them, as registry.c appends.
-    typeof(r->listeners) listeners = r->listeners;
-    r->listeners.items = nullptr;
-    r->listeners.len = 0;
-    r->listeners.cap = 0;
-    for (size_t i = 0; i < listeners.len; i++) {
-        listeners.items[i].fn(core, event, listeners.items[i].data);
-    }
-    typeof(r->listeners) added = r->listeners;
-    r->listeners = listeners;
-    for (size_t i = 0; i < added.len; i++) {
-        sessions_registry_listen(r, added.items[i]);
-    }
-    if (added.cap != 0) {
-        ALLOC_DROP(r->a, added.items, added.cap);
+    const struct sessions_registry *r = core->registry;
+    // By number, the list read anew each time: a listener may register another, which hears the next one.
+    const size_t count = r->listeners.len;
+    for (size_t i = 0; i < count; i++) {
+        const struct sessions_listener l = r->listeners.items[i];
+        l.fn(core, event, l.data);
     }
 }

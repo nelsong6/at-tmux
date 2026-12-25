@@ -112,9 +112,9 @@ struct sessions_tab *sessions_core_tab(const struct sessions_core *core, uint32_
 struct sessions_pane *sessions_core_pane(const struct sessions_core *core, uint32_t id);
 struct sessions_client *sessions_core_client(const struct sessions_core *core, uint32_t id);
 
-// Raises an event to every listener, in registration order. The listeners are taken out while
-// they run, so each gets the whole core; one a listener registers meanwhile goes after them, as
-// registry.c appends.
+// Raises an event to every listener, in registration order. What a listener does may raise another: that one is told to
+// all of them there and then, in the middle of this one. (Until 25 December 2026 nobody heard it: a hand-over that ended in
+// a loop pass's end was taken for a kill.)
 void sessions_core_raise(struct sessions_core *core, const struct sessions_event *event);
 
 #endif
