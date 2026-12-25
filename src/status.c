@@ -425,6 +425,15 @@ bool sessions_status_message_holds(const struct sessions_core *core, uint32_t cl
     return st != nullptr && st->has_message && st->message_holds;
 }
 
+void sessions_status_message_thaw(struct sessions_core *core, uint32_t client) {
+    struct sessions_client *c = sessions_core_client(core, client);
+    if (c != nullptr && sessions_status_message_active(core, client) && (c->tty->flags & SESSIONS_TTYF_FREEZE) != 0) {
+        c->tty->flags &= ~SESSIONS_TTYF_FREEZE;
+        // It was frozen and may have changed.
+        c->flags |= SESSIONS_CLIENT_ALLREDRAWFLAGS;
+    }
+}
+
 bool sessions_status_message_ignore_keys(const struct sessions_core *core, uint32_t client) {
     const struct sessions_client_status *st = sessions_status_get(core, client);
     return st != nullptr && st->has_message && st->message_ignore_keys;
