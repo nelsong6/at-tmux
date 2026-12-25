@@ -312,7 +312,7 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
     if (!ok) {
         struct buf program;
         buf_init(&program, a);
-        sessions_pane_program(sessions_core_pane(core, new_wp), &program);
+        sessions_pane_app(core, sessions_core_pane(core, new_wp), &program);
         spawn_start_error(program.len != 0 ? buf_str(&program) : STR(SESSIONS_SHELL_ROLE), &err, cause);
         buf_drop(&program);
     } else if (shell_line) {
