@@ -148,6 +148,9 @@ struct sessions_draw_backend_ops {
     void (*mouse_mode)(void *data, struct sessions_draw_terminal *dt, uint32_t mode);
     void (*bell)(void *data, struct sessions_draw_terminal *dt);
     void (*selection)(void *data, struct sessions_draw_terminal *dt, str flags, str bytes);
+    // The client pastes its clipboard as its own keys do, or what was marked last in any window: into pane, or nullptr for
+    // what has the keys. The text comes as any paste of its.
+    void (*paste)(void *data, bool marked, const uint32_t *pane);
     // A palette entry as the client knows it, -1 if it doesn't.
     int32_t (*palette)(void *data, struct sessions_draw_terminal *dt, uint32_t idx);
     void (*exit)(void *data, struct sessions_draw_terminal *dt, const struct sessions_draw_leaving *leaving);

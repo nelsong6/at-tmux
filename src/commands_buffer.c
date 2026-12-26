@@ -373,25 +373,6 @@ static enum sessions_cmd_result buffer_cmd_paste(struct sessions_core *core, str
     return SESSIONS_CMD_NORMAL;
 }
 
-STATUS enum status sessions_paste_into(struct sessions_core *core, uint32_t pane, const str *buffer, bool bracketed,
-                                       struct error *err) {
-    if (sessions_core_pane(core, pane) == nullptr || sessions_pane_exited(core, pane)) {
-        error_set(err, "the pane has exited");
-        return status_failed;
-    }
-    const struct sessions_paste_buffer *pb =
-        buffer == nullptr ? sessions_paste_top(core->buffers) : sessions_paste_get(core->buffers, *buffer);
-    if (pb == nullptr) {
-        error_set(err, buffer == nullptr ? "no buffers" : "no such buffer");
-        return status_failed;
-    }
-    if (sessions_pane_in_copy_mode(core, pane)) {
-        sessions_pane_reset_mode_all(core, pane);
-    }
-    buffer_cmd_paste_do(core, pane, pb, STR("\r"), bracketed, false);
-    return status_ok;
-}
-
 // --- The entries -----------------------------------------------------------------------------------------
 
 const struct sessions_command_entry sessions_cmd_buffer_list = {

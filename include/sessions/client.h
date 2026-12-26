@@ -287,8 +287,8 @@ void sessions_client_fire_key(struct sessions_core *core, uint32_t client, platf
 // A window's mouse event, as its terminal would have sent it in SGR form (client_mouse).
 void sessions_client_window_mouse(struct sessions_core *core, uint32_t client,
                                   const struct sessions_client_window_mouse *cm);
-// A window's paste, bracketed into its current pane (client_paste).
-void sessions_client_paste(struct sessions_core *core, uint32_t client, str bytes);
+// A window's paste, bracketed into pane, or nullptr for its current one (client_paste).
+void sessions_client_paste(struct sessions_core *core, uint32_t client, const uint32_t *pane, str bytes);
 // What he types within this of the last is running text.
 #define SESSIONS_TYPING_MS 2000U
 // How long ago he last typed in any window; UINT64_MAX for never.

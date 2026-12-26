@@ -372,7 +372,7 @@ TEST(a_notice_takes_no_running_text) {
     EXPECT_EQ(lang_outlet_queued(p->native_outlet), 1U);
     app_heard(core, &app);
     sessions_client_fire_key(core, window, 'b', STR("b"));
-    sessions_client_paste(core, window, STR("c"));
+    sessions_client_paste(core, window, nullptr, STR("c"));
     sessions_client_fire_key(core, window, PLATFORM_C0_CR, STR(""));
     EXPECT_EQ(lang_outlet_queued(p->native_outlet), 3U);
     EXPECT_EQ(menu_answers, 0U);

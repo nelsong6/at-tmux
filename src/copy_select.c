@@ -316,30 +316,20 @@ bool sessions_copy_get_selection(const struct sessions_copy_mode *c, struct buf 
     return true;
 }
 
-// The copied text to the clipboards of the terminals showing the pane (screen_write_setselection,
-// then notify_pane).
-static void copy_set_clipboard(const struct sessions_copy_mode *c, struct sessions_core *core, str data) {
-    if (sessions_core_pane(core, c->pane) == nullptr) {
-        return;
+// With set-clipboard on, the clipboards of the terminals showing the pane get it too (window_copy_copy_buffer).
+void sessions_copy_text(struct sessions_core *core, uint32_t pane, str text) {
+    if (sessions_opts_server_number(core, STR("set-clipboard")) != 0 && sessions_core_pane(core, pane) != nullptr) {
+        sessions_input_pane_set_clipboard(core, pane, STR(""), text);
+        sessions_notify_pane(core, "pane-set-clipboard", pane);
     }
-    sessions_input_pane_set_clipboard(core, c->pane, STR(""), data);
-    sessions_notify_pane(core, "pane-set-clipboard", c->pane);
-}
-
-// Puts copied text in a new paste buffer and, with set-clipboard on, the terminals' clipboards
-// (window_copy_copy_buffer).
-static void copy_buffer(const struct sessions_copy_mode *c, struct sessions_core *core, str data) {
-    if (sessions_opts_server_number(core, STR("set-clipboard")) != 0) {
-        copy_set_clipboard(c, core, data);
-    }
-    sessions_paste_add(core, data);
+    sessions_paste_add(core, text);
 }
 
 void sessions_copy_copy_selection(const struct sessions_copy_mode *c, struct sessions_core *core) {
     struct buf b;
     buf_init(&b, c->a);
     if (sessions_copy_get_selection(c, &b)) {
-        copy_buffer(c, core, buf_str(&b));
+        sessions_copy_text(core, c->pane, buf_str(&b));
     }
     buf_drop(&b);
 }

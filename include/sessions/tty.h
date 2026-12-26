@@ -241,6 +241,8 @@ void sessions_tty_default_colours(struct sessions_core *core, uint32_t pane, str
 void sessions_tty_query_clipboard(struct sessions_core *core, uint32_t client);
 // A bell to a client's terminal (tty_putcode(TTYC_BEL)).
 void sessions_client_bell(struct sessions_core *core, uint32_t client);
+// A client asked to paste: its clipboard, or what was marked last in any window (struct sessions_draw_backend_ops' paste).
+void sessions_client_ask_paste(struct sessions_core *core, uint32_t client, bool marked, const uint32_t *pane);
 
 // A client's terminal size set (tty_set_size).
 void sessions_tty_set_size(struct sessions_core *core, uint32_t client, uint32_t sx, uint32_t sy, uint32_t xpixel,

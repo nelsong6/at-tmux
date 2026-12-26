@@ -325,6 +325,8 @@ bool sessions_copy_call(struct sessions_core *core, uint32_t pane, const struct 
 // After the pause, what is selected in the pane's copy mode is copied and the mode left
 // (copy-pipe-and-cancel), as a double or triple click does once the selection has shown.
 void sessions_copy_copy_after(struct sessions_core *core, uint32_t pane, uint64_t ms);
+// text copied out of the pane: the newest paste buffer, and on the clipboard.
+void sessions_copy_text(struct sessions_core *core, uint32_t pane, str text);
 
 // Drawing (window_copy_write_line and its callers).
 void sessions_copy_render(struct sessions_copy_mode *c, const struct sessions_core *core);
