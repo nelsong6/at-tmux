@@ -1708,6 +1708,65 @@ TEST(a_respawn_a_panes_own_app_asks_for_lets_that_app_go) {
 #endif
 }
 
+// Holds each look at its folder back until it is let go, as the kernel does one at a NAS that is off.
+#define NAS_FOLDER "/ix-test-nas/files"
+static struct {
+    struct platform_mutex lock;
+    struct platform_cond changed;
+    unsigned asked;
+    bool answers;
+} nas = {.lock = PLATFORM_MUTEX_INIT};
+
+static void nas_look(str path) {
+    if (!str_eq(path, STR(NAS_FOLDER))) {
+        return;
+    }
+    platform_mutex_lock(&nas.lock);
+    nas.asked++;
+    platform_cond_broadcast(&nas.changed);
+    while (!nas.answers) {
+        platform_cond_wait(&nas.changed, &nas.lock);
+    }
+    platform_mutex_unlock(&nas.lock);
+}
+
+// A tab that starts in a folder of a NAS that is off, or of home's while the laptop isn't there: the loop doesn't wait for the
+// folder (it stood still for minutes, and all of ix with it), and the tab is in it once it answers.
+TEST(a_tab_in_a_folder_that_does_not_answer_holds_nothing_up) {
+    struct sessions_core *core = world_core();
+    struct shell_starter f;
+    shell_starter_init(&f, core->a);
+    core->registry->app_starter = (struct sessions_app_starter){.start_in = shell_start_in, .ctx = &f};
+    uint32_t s = world_session(core, 0, "s", 0);
+    const str folder = STR(NAS_FOLDER);
+    struct sessions_spawn_context sc = sessions_spawn_context(s);
+    sc.cwd = &folder;
+    uint32_t wl = 0;
+    struct error err;
+    platform_cond_init(&nas.changed);
+    sessions_spawn_before_look_for_tests(nas_look);
+    CHECK(sessions_spawn_window(core, &sc, &wl, &err) == status_ok);
+    CHECK_STR_EQ(buf_str(&f.cwd), folder);
+    CHECK(sessions_spawn_window(core, &sc, &wl, &err) == status_ok); // no second look while the first is out
+    CHECK_STR_EQ(buf_str(&f.cwd), folder);
+    platform_mutex_lock(&nas.lock);
+    while (nas.asked == 0) { // the looking thread may not have begun yet
+        platform_cond_wait(&nas.changed, &nas.lock);
+    }
+    const unsigned asked = nas.asked;
+    nas.answers = true;
+    platform_cond_broadcast(&nas.changed);
+    platform_mutex_unlock(&nas.lock);
+    CHECK(f.starts == 2);
+    CHECK(asked == 1);
+    while (sessions_spawn_is_folder(folder, true)) {
+        // the first look isn't over yet: there is no such folder
+    }
+    sessions_spawn_before_look_for_tests(nullptr);
+    shell_starter_drop(&f);
+    sessions_core_drop(core);
+}
+
 // A client goes to a session by a call, not by a `session new` or `session attach` built as a command
 // (what a window's attach and a command client with no request did): to the one named; with create,
 // to the one named made first when there is none, its first pane the world's shell.

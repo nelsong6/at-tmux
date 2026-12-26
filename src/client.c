@@ -28,6 +28,7 @@
 #include "sessions/restore.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
+#include "sessions/spawn.h"
 #include "sessions/start.h"
 #include "sessions/tab.h"
 #include "sessions/tty.h"
@@ -1020,7 +1021,7 @@ void sessions_client_become_window(struct sessions_core *core, uint32_t client,
 }
 
 void sessions_client_usable_cwd(str cwd, struct buf *out) {
-    if (cwd.len != 0 && platform_is_dir(cwd)) {
+    if (cwd.len != 0 && sessions_spawn_is_folder(cwd, true)) {
         buf_put(out, cwd);
         return;
     }

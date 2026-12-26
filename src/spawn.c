@@ -25,6 +25,7 @@
 #include "platform/process.h"
 #include "platform/pty.h"
 #include "platform/reactor.h"
+#include "platform/thread.h"
 
 // _PATH_DEFPATH.
 #ifdef _WIN32
@@ -141,9 +142,76 @@ enum status sessions_spawn_app_start(struct sessions_core *core, uint32_t pane, 
     return s;
 }
 
+// ---- whether a folder is there, as the loop asks it
+
+// How long the loop waits for a folder's answer, and every tab with it.
+#define FOLDER_LOOK_MS 100U
+
+// A look at path on a thread of its own, in folder_looks until it is over.
+struct folder_look {
+    struct buf path;
+    bool is_dir;
+    struct folder_look *next; // under folder_lock
+};
+static struct platform_mutex folder_lock = PLATFORM_MUTEX_INIT;
+static struct folder_look *folder_looks; // under folder_lock: those that didn't answer in time, and the one the loop is at
+static void (*folder_look_before)(str path);
+
+void sessions_spawn_before_look_for_tests(void (*run)(str path)) {
+    folder_look_before = run;
+}
+
+static void folder_look_run(void *arg) {
+    struct folder_look *l = arg;
+    if (folder_look_before != nullptr) {
+        folder_look_before(buf_str(&l->path));
+    }
+    l->is_dir = platform_is_dir(buf_str(&l->path));
+}
+
+static void folder_look_over(void *arg) {
+    struct folder_look *l = arg;
+    platform_mutex_lock(&folder_lock);
+    for (struct folder_look **at = &folder_looks; *at != nullptr; at = &(*at)->next) {
+        if (*at == l) {
+            *at = l->next;
+            break;
+        }
+    }
+    buf_drop(&l->path);
+    ALLOC_DROP(alloc_heap_runtime(), l, 1);
+    platform_mutex_unlock(&folder_lock);
+}
+
+bool sessions_spawn_is_folder(str path, bool unanswered) {
+    platform_mutex_lock(&folder_lock);
+    bool late = false;
+    for (const struct folder_look *l = folder_looks; l != nullptr && !late; l = l->next) {
+        late = str_eq(buf_str(&l->path), path);
+    }
+    platform_mutex_unlock(&folder_lock);
+    if (late) {
+        return unanswered;
+    }
+    struct folder_look *l = ALLOC(alloc_heap_runtime(), struct folder_look, 1); // it may outlive the sessions
+    *l = (struct folder_look){};
+    buf_init(&l->path, alloc_heap_runtime());
+    buf_put(&l->path, path);
+    platform_mutex_lock(&folder_lock);
+    l->next = folder_looks;
+    folder_looks = l;
+    platform_mutex_unlock(&folder_lock);
+    if (!platform_run_within(folder_look_run, folder_look_over, l, FOLDER_LOOK_MS)) {
+        return unanswered; // l is its thread's
+    }
+    const bool is = l->is_dir;
+    folder_look_over(l);
+    return is;
+}
+
 void sessions_spawn_start_folder(const str *cwd, struct buf *out) {
     str dir = cwd == nullptr ? STR(".") : *cwd;
-    if (platform_is_dir(dir)) {
+    if (sessions_spawn_is_folder(dir, true)) {
         buf_put(out, dir);
         return;
     }
@@ -171,7 +239,7 @@ bool sessions_spawn_folder_here(str folder, struct buf *out) {
     buf_init(&here, out->a);
     // Not a Linux folder with such a step in its name; one that isn't absolute would be looked for in ix's own folder.
     const bool windows = platform_folder_from_windows(folder, &here) &&
-                         !(platform_path_is_absolute(folder) && platform_is_dir(folder));
+                         !(platform_path_is_absolute(folder) && sessions_spawn_is_folder(folder, false));
     if (windows) {
         const str place = buf_str(&here);
         sessions_spawn_start_folder(&place, out);

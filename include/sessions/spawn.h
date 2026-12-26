@@ -81,8 +81,15 @@ STATUS enum status sessions_spawn_keep_alive_window(struct sessions_core *core, 
 STATUS enum status sessions_spawn_app_start(struct sessions_core *core, uint32_t pane, const str *words, size_t count,
                                             bool line, str cwd, const struct platform_env_var *env, size_t env_count,
                                             const uint32_t *umask, bool *shell_line, struct error *err);
+// Whether path is a folder, asked so that the loop, and every tab with it, waits a moment at most for a drive that is
+// away: the kernel holds a question to a NAS that is off, or home while the laptop isn't, for minutes. unanswered for
+// one that doesn't answer by then.
+bool sessions_spawn_is_folder(str path, bool unanswered);
+// Run on the looking thread before each look, for the tests; nullptr: none.
+void sessions_spawn_before_look_for_tests(void (*run)(str path));
 // The folder a program starts in, appended to out: its own (nullptr: "."), else home, else the root
-// on Unix (as Unix's chdir fallbacks, and Windows' GetFileAttributes check).
+// on Unix (as Unix's chdir fallbacks, and Windows' GetFileAttributes check). Its own too where that doesn't answer: the
+// shell in it says so once a command needs the folder, and goes on in it when it answers again.
 void sessions_spawn_start_folder(const str *cwd, struct buf *out);
 // folder, appended to out; one of Windows' form, from a save made there, as its place on this PC (D:/repos is /d/repos), or
 // home where it has none here, and true. It isn't absolute on Linux: joined to the session's folder it grew at each start.
