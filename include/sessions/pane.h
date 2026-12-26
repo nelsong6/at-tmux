@@ -99,6 +99,8 @@ struct sessions_pane {
     struct lang_outlet *native_outlet;
     uint64_t native_world;
     uint32_t native_channel;
+    // Of the mouse's buttons its app takes only the left one, without Ctrl. It says so on each channel, so no move carries it.
+    bool native_left_only;
     // What was typed and pasted while its app runs with no channel yet (starting, or between two), sent once it
     // opens one; and all it is to be told while a move holds the apps (held.h), sent once they run again.
     struct lang_to_pane **typed_ahead;
