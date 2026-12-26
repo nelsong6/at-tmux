@@ -1169,7 +1169,7 @@ void sessions_client_window_mouse(struct sessions_core *core, uint32_t client,
     (void)sessions_input_handle_key(core, client, &event);
 }
 
-void sessions_client_paste(struct sessions_core *core, uint32_t client, str bytes) {
+void sessions_client_paste(struct sessions_core *core, uint32_t client, const uint32_t *pane, str bytes) {
     sessions_restore_set_typed(core);
     struct sessions_client *c = sessions_core_client(core, client);
     uint32_t w;
@@ -1178,6 +1178,10 @@ void sessions_client_paste(struct sessions_core *core, uint32_t client, str byte
         return;
     }
     const bool passes = sessions_client_types(c, PLATFORM_KEYC_PASTE_START);
+    if (pane != nullptr) {
+        sessions_client_paste_at(core, client, *pane, bytes);
+        return;
+    }
     if (c->overlay != nullptr && !passes) {
         // As its keys do, it goes to what is over the pane, never to the pane under it.
         sessions_popup_paste(core, client, bytes);

@@ -594,6 +594,14 @@ void sessions_client_bell(struct sessions_core *core, uint32_t client) {
     }
 }
 
+void sessions_client_ask_paste(struct sessions_core *core, uint32_t client, bool marked, const uint32_t *pane) {
+    struct sessions_ttyw w;
+    if (sessions_ttyw_get(core, client, &w) && w.tty->backend.ops != nullptr &&
+        (w.c->flags & SESSIONS_CLIENT_READONLY) == 0) {
+        w.tty->backend.ops->paste(w.tty->backend.data, marked, pane);
+    }
+}
+
 // A pane's OSC 52 ? asked of a client's window.
 void sessions_tty_query_clipboard(struct sessions_core *core, uint32_t client) {
     struct sessions_ttyw w;

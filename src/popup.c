@@ -332,15 +332,8 @@ static void popup_open_menu(struct sessions_core *core, struct sessions_popup *p
     sessions_menu_init(&menu, core->a, STR(""));
     str close = STR("Close");
     sessions_menu_add(&menu, &close, 'q', nullptr, sx);
-    const struct sessions_paste_buffer *pb = sessions_paste_top(core->buffers);
-    if (pb != nullptr) {
-        struct buf paste;
-        buf_init(&paste, core->a);
-        buf_format(&paste, "Paste #[underscore]%.*s", (int)pb->name.len, pb->name.ptr);
-        str label = buf_str(&paste);
-        sessions_menu_add(&menu, &label, 'p', nullptr, sx);
-        buf_drop(&paste);
-    }
+    str paste = STR("Paste");
+    sessions_menu_add(&menu, &paste, 'p', nullptr, sx);
     sessions_menu_add(&menu, nullptr, PLATFORM_KEYC_NONE, nullptr, sx);
     str fill = STR("Fill Space");
     sessions_menu_add(&menu, &fill, 'F', nullptr, sx);
@@ -481,13 +474,9 @@ static void popup_menu_done(struct sessions_core *core, struct sessions_popup *p
     uint32_t tsy;
     popup_client_size(core, client, &tsx, &tsy);
     switch (key) {
-    case 'p': {
-        const struct sessions_paste_buffer *pb = sessions_paste_top(core->buffers);
-        if (pb != nullptr) {
-            popup_send_paste(core, pd, buf_str(&pb->data));
-        }
+    case 'p':
+        sessions_client_ask_paste(core, client, false, nullptr); // it comes back to what is in front, the popup
         break;
-    }
     case 'F':
         pd->sx = tsx;
         pd->sy = tsy;

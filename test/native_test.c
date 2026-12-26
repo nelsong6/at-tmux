@@ -229,7 +229,7 @@ TEST(a_native_app_draws_its_pane_and_is_sent_input_typed) {
     struct sessions_client *c = sessions_core_client(core, client);
     c->has_session = true;
     c->session = 0;
-    sessions_client_paste(core, client, STR(""));
+    sessions_client_paste(core, client, nullptr, STR(""));
     to = app_hears(app.channel);
     paste = to == nullptr ? nullptr : lang_to_pane_get_paste(to);
     CHECK(paste != nullptr);
@@ -960,7 +960,7 @@ TEST(a_popups_shell_runs_in_a_floating_pane) {
     }
     lang_free(a, &lang_to_pane_desc, to);
     // So does a paste, and not the pane under it.
-    sessions_client_paste(core, client, STR("pasted"));
+    sessions_client_paste(core, client, nullptr, STR("pasted"));
     to = app_hears(ch);
     const struct lang_paste *paste = to == nullptr ? nullptr : lang_to_pane_get_paste(to);
     CHECK(paste != nullptr && str_eq(paste->text, STR("pasted")));
