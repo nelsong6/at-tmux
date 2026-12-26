@@ -1,0 +1,2 @@
+# What isn't text: its SHA-256, its bytes, its place. `repo keep <file>` writes the line, and a build has the file there.
+e0b55abd91241700bb918d9aad6e9430aa728e89df545b11367c7b8f947716ad 15336 test/state-1.0.235.bin
