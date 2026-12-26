@@ -1514,6 +1514,7 @@ static struct save_file *set_save(struct sessions_core *core) {
     if (s != status_ok) {
         // Another world holds it, or it has saves and none is whole: never written over.
         set_log_error(STR("the session set's save can't be opened: no set is kept until ix starts again"), &err);
+        save_without(STR(SET_SAVE_APP), &err); // so ix/roles says it on every PC: here all looks as ever
         st->save_refused = true;
         ALLOC_DROP(core->a, f, 1);
         return nullptr;
