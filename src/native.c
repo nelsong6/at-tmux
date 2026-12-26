@@ -142,6 +142,7 @@ static void native_mode(struct sessions_core *core, uint32_t pane, const struct 
         break;
     }
     p->base.mode = (p->base.mode & ~VT_ALL_MOUSE_MODES) | bits;
+    p->native_left_only = mode->left_only;
 }
 
 // A program's title for its pane: the pane's own is put aside at the first, and an empty one puts
@@ -341,6 +342,7 @@ static void native_opened(struct sessions_core *core, struct lang_envelope *e) {
     }
     native_end_channel(p);
     p->base.mode &= ~VT_ALL_MOUSE_MODES; // which mouse events it takes is its own to say, not the app's before it
+    p->native_left_only = false;
     // Another app's now, which nobody has asked. What ends next ends the pane as he wanted, until he types.
     p->close_asked = p->close_late = false;
     p->native_outlet = o;
