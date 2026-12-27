@@ -25,6 +25,8 @@ struct sessions_visible_ranges;
 // Opened by itself over what he types in: it takes the mouse and its lines' own keys, these only once it is open and he has
 // typed nothing for SESSIONS_TYPING_MS. The rest is for what is under it.
 #define SESSIONS_MENU_PASSES 0x8u
+// How long after a menu opened by itself a click is still for what was there before it: it does nothing.
+#define SESSIONS_MENU_FIRST_MS 500U
 
 // One entry of a built-in menu, as its builder gives it: the label (empty for a separator), its key
 // by name, and its action (none for a separator or a label shown disabled). The label and key are
@@ -133,6 +135,8 @@ struct sessions_menu_data {
     uint32_t press_y;
     // It opened by itself while a button was held for something else, such as marking text: letting that go answers nothing.
     bool stray;
+    // When it opened by itself (platform_timer_ms); 0: somebody opened it.
+    uint64_t by_itself;
     sessions_menu_choice *cb;
     void *cb_data;
     sessions_menu_choice_drop *cb_drop;
