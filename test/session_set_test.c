@@ -345,7 +345,7 @@ TEST(the_sets_of_builds_before_are_written_anew) {
     core->registry->pane_carry = set_test_carry;
     sessions_options_set_string(core, (struct sessions_place){SESSIONS_PLACE_GLOBAL_SESSION, 0},
                                 STR("@session-set-dir"), false, buf_str(&dir));
-    sessions_restore_set_stop(core); // its first write
+    sessions_restore_set_offer_try(core); // it first looks at what the server before left
     struct buf text;
     buf_init(&text, a);
     sessions_restore_set_closed_text(core, &text);

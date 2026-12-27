@@ -1370,9 +1370,10 @@ static bool set_start_now(struct sessions_core *core, str folder, str *start) {
 // A tab's line, its session's folder at folder and its panes from panes on.
 static bool set_line_now(struct sessions_core *core, struct sessions_save_line *l, size_t folder, size_t panes) {
     bool news = l->fields.len > folder && set_folder_now(core->a, &l->fields.items[folder]);
-    for (size_t at = panes; set_plus(at, SESSIONS_SET_PANE_FIELDS) <= l->fields.len; at += SESSIONS_SET_PANE_FIELDS) {
+    for (size_t at = panes; set_plus(at, SESSIONS_SET_PANE_FIELDS) <= l->fields.len;
+         at = set_plus(at, SESSIONS_SET_PANE_FIELDS)) {
         news = set_folder_now(core->a, &l->fields.items[at]) || news;
-        news = set_start_now(core, l->fields.items[at], &l->fields.items[at + 3]) || news;
+        news = set_start_now(core, l->fields.items[at], &l->fields.items[set_plus(at, 3)]) || news;
     }
     return news;
 }
