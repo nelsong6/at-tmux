@@ -234,17 +234,29 @@ void sessions_spawn_start_folder(const str *cwd, struct buf *out) {
     buf_drop(&home);
 }
 
+// folder, appended to out; one of Windows' form as its place on this PC, there or not, and true.
+static bool spawn_place_here(str folder, struct buf *out) {
+    const size_t before = out->len;
+    if (platform_folder_from_windows(folder, out)) {
+        // Not a Linux folder with such a step in its name; one that isn't absolute would be looked for in ix's own folder.
+        if (!(platform_path_is_absolute(folder) && sessions_spawn_is_folder(folder, false))) {
+            return true;
+        }
+        out->len = before;
+    }
+    buf_put(out, folder);
+    return false;
+}
+
 bool sessions_spawn_folder_here(str folder, struct buf *out) {
     struct buf here;
     buf_init(&here, out->a);
-    // Not a Linux folder with such a step in its name; one that isn't absolute would be looked for in ix's own folder.
-    const bool windows = platform_folder_from_windows(folder, &here) &&
-                         !(platform_path_is_absolute(folder) && sessions_spawn_is_folder(folder, false));
+    const bool windows = spawn_place_here(folder, &here);
+    const str place = buf_str(&here);
     if (windows) {
-        const str place = buf_str(&here);
         sessions_spawn_start_folder(&place, out);
     } else {
-        buf_put(out, folder);
+        buf_put(out, place);
     }
     buf_drop(&here);
     return windows;
@@ -315,7 +327,7 @@ static bool spawn_cwd(struct sessions_core *core, const struct sessions_spawn_co
         sessions_format_expand_context(core, sc->client, ts, nullptr, nullptr, *sc->cwd, &given);
         struct buf cwd;
         buf_init(&cwd, core->a);
-        (void)sessions_spawn_folder_here(buf_str(&given), &cwd);
+        (void)spawn_place_here(buf_str(&given), &cwd); // one that isn't there is spawn_start's to see and say
         buf_drop(&given);
         if (platform_path_is_absolute(buf_str(&cwd))) {
             buf_put(out, buf_str(&cwd));
