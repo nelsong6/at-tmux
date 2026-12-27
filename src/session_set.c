@@ -1401,7 +1401,7 @@ STATUS static enum status set_archive_now(struct sessions_core *core, struct sav
     for (size_t i = 0; st == status_ok && i < names.len; i++) {
         bool found = false;
         st = save_archive_read(f, set_at(&names, i), core->a, &sessions_save_set_desc, &sets[i], &found, err);
-        *count += st == status_ok && set_set_now(core, &sets[i]) ? 1 : 0;
+        *count = set_plus(*count, st == status_ok && set_set_now(core, &sets[i]) ? 1 : 0);
     }
     for (size_t i = names.len; st == status_ok && *count != 0 && i-- > 0;) {
         st = save_archive_put(f, set_at(&names, i), &sessions_save_set_desc, &sets[i], SESSIONS_SET_ARCHIVE_MAX, err);
@@ -1431,7 +1431,7 @@ static void set_all_now(struct sessions_core *core) {
         for (size_t i = 0; i < m.closed.len; i++) {
             news = set_line_now(core, &m.closed.items[i], 2, SESSIONS_SET_CLOSED_PANES) || news;
         }
-        sets += news && set_change(core, set_put_now, &m) ? 1 : 0;
+        sets = news && set_change(core, set_put_now, &m) ? 1 : 0;
     }
     enum status st = save_aside_read(f, core->a, &sessions_save_set_desc, &aside, &found, &err);
     if (st == status_ok && found && set_set_now(core, &aside)) {
