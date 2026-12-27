@@ -292,6 +292,12 @@ static enum sessions_menu_key_result menu_mouse(struct sessions_menu_data *md, c
     bool release = sessions_mouse_release(m->b);
     bool drag = sessions_mouse_drag(m->b);
     bool wheel = sessions_mouse_wheel(m->b);
+    if (md->stray && (drag || release)) {
+        md->stray = !release;
+        md->pressed = false;
+        return SESSIONS_MENU_KEEP;
+    }
+    md->stray = md->stray && wheel;
     if (md->pressed && release && !drag) {
         md->pressed = false;
         if (m->x == md->press_x && m->y == md->press_y) {
@@ -725,6 +731,8 @@ bool sessions_menu_display(struct sessions_core *core, uint32_t client, struct s
         }
         return false;
     }
+    const bool by_mouse = origin != nullptr && origin->has_event && origin->event.has_mouse;
+    md->stray = md->pressed && !by_mouse;
     if (run != nullptr) {
         md->has_run = true;
         md->run = *run;

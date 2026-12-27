@@ -131,6 +131,8 @@ struct sessions_menu_data {
     bool pressed;
     uint32_t press_x;
     uint32_t press_y;
+    // It opened by itself while a button was held for something else, such as marking text: letting that go answers nothing.
+    bool stray;
     sessions_menu_choice *cb;
     void *cb_data;
     sessions_menu_choice_drop *cb_drop;
