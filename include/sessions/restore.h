@@ -405,6 +405,7 @@ struct sessions_set_job {
     struct buf failures;
     // Programs that came back as shells.
     struct buf shells;
+    struct buf elsewhere; // sessions_restore_set_started_elsewhere's
     struct platform_buf_list files;
     struct sessions_set_snap *snaps;
     size_t nsnaps;
@@ -676,6 +677,9 @@ void sessions_restore_set_changed(struct sessions_core *core);
 // A pane's program couldn't start, so it is a shell (`tab new -R`): the restore says so at its end,
 // and a reopen now (session_set_start_failed).
 void sessions_restore_set_start_failed(struct sessions_core *core, str cause);
+// A pane's own folder isn't there, and its program started in another: which, and instead of what. Said as the above is, for any
+// pane.
+void sessions_restore_set_started_elsewhere(struct sessions_core *core, str where);
 
 // A client attached or resized: the set is offered soon, once the client is sized
 // (session_set_offer_soon).

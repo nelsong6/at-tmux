@@ -348,6 +348,11 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
     buf_init(&folder, a);
     str pane_cwd = buf_str(&wp->cwd);
     sessions_spawn_start_folder(wp->has_cwd ? &pane_cwd : nullptr, &folder);
+    struct buf elsewhere; // what is said where it starts in another folder than its own
+    buf_init(&elsewhere, a);
+    if (wp->has_cwd && pane_cwd.len != 0 && !str_eq(pane_cwd, buf_str(&folder))) {
+        buf_format(&elsewhere, "%.*s, as %.*s isn't there", (int)folder.len, folder.ptr, (int)pane_cwd.len, pane_cwd.ptr);
+    }
     sessions_environment_set(child, STR("PWD"), 0, buf_str(&folder));
 
     size_t count = wp->nwords;
@@ -392,6 +397,10 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
         spawn_set_words(sessions_core_pane(core, new_wp), shell, 3);
         buf_drop(&text);
     }
+    if (ok && elsewhere.len != 0) {
+        sessions_restore_set_started_elsewhere(core, buf_str(&elsewhere));
+    }
+    buf_drop(&elsewhere);
     if (env != nullptr) {
         ALLOC_DROP(a, env, env_count);
     }
