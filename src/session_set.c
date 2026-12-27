@@ -5,9 +5,8 @@
 // (sessions_restore_set_changed, from every command, notification and reported folder, and every typed call that sets
 // an option or changes what a pane runs, written only when the result
 // differs from the last one). What each pane runs is looked up apart from that, a second after a pane prints
-// (sessions_restore_set_output). Before the save the set was files in @session-set-dir; they are read into it once,
-// and left as they are (set_save, sessions_set_carry). The snapshot files `session restore` is given are read from
-// disk, so this file is counter code.
+// (sessions_restore_set_output). The snapshot files `session restore` is given are read from disk, so this file is counter
+// code.
 //
 // A set is made as the snapshot's text was (set_field escapes its tab-separated fields): start, pid, seen, closed,
 // stopped, restoring, attached and socket, then one line per tab, sessions in the sessions row's order: "window", its
@@ -78,6 +77,7 @@
 #include "save/save.h"
 #include "save/save.inc"
 #include "platform/core.h"
+#include "platform/folders.h"
 #include "platform/jobs.h"
 #include "platform/system.h"
 
@@ -212,24 +212,11 @@ static str set_socket_name(const struct sessions_core *core) {
     return set_base_name(sessions_socket_path(core));
 }
 
-// --- The files before the save -----------------------------------------------------------------------
-//
-// Before its save the set was files in @session-set-dir: live/<socket>.set, live/<socket>-previous.set and
-// live/<socket>-previous.tried, closed-windows and archive/*.set. They are read once, into the save (sessions_set_carry),
-// and never written, moved or removed. `session restore` still reads a snapshot file it is given.
-
 // ss_read_file: false if it can't be read.
 static bool set_read_file(str path, struct buf *out) {
     struct error err;
     buf_clear(out);
     return platform_file_read(path, out, &err) == status_ok;
-}
-
-// The old live/<socket><suffix>.set.
-static void set_snapshot_path(str dir, str socket, str suffix, struct buf *out) {
-    buf_clear(out);
-    buf_format(out, "%.*s/live/%.*s%.*s.set", (int)dir.len, dir.ptr, (int)socket.len, socket.ptr, (int)suffix.len,
-               suffix.ptr);
 }
 
 // --- Fields --------------------------------------------------------------------------------------------
@@ -436,19 +423,6 @@ bool sessions_set_parse_snap(str data, struct sessions_set_snap *snap) {
         return false;
     }
     return true;
-}
-
-void sessions_set_parse_closed(str data, struct buf *out) {
-    if (str_starts_with(data, STR(SESSIONS_SET_VERSION "\n"))) {
-        size_t n = sizeof SESSIONS_SET_VERSION;
-        buf_put(out, str_slice(data, n, set_minus(data.len, n)));
-    }
-}
-
-// The old closed-windows.
-static void set_closed_path(str dir, struct buf *out) {
-    buf_clear(out);
-    buf_format(out, "%.*s/closed-windows", (int)dir.len, dir.ptr);
 }
 
 // --- Programs ------------------------------------------------------------------------------------------
@@ -973,8 +947,7 @@ static void set_snapshot_text(const struct sessions_core *core, str sessions, in
 //
 // The set is sessions' save (gen/save/save.proto, ix/save): this server's set, the tabs closed, the marker of a restore
 // unasked and the answer lines' history, with the set the last server left set aside to offer and the archive of
-// earlier sets as ix/save's earlier saves beside it, each a Set. It is opened the first time it is needed, and the
-// files kept before it are read into it then, once. A save another world holds, or one with saves none of which is
+// earlier sets as ix/save's earlier saves beside it, each a Set. It is opened the first time it is needed. A save another world holds, or one with saves none of which is
 // whole, is never written over: nothing is kept until ix starts again, and the log says so.
 
 #define SET_SAVE_APP "sessions"
@@ -1059,7 +1032,7 @@ static void set_archive_name(const struct sessions_core *core, const struct sess
     buf_format(out, "%.*s-%lld.set", (int)name.len, name.ptr, (long long)snap->start);
 }
 
-// The set's save, opened the first time (the old files read in, once); nullptr when it can't be.
+// The set's save, opened the first time; nullptr when it can't be.
 static struct save_file *set_save(struct sessions_core *core);
 
 // What a change makes of the save (under ix/save's lock: it calls nothing of ix/save's).
@@ -1282,188 +1255,6 @@ void sessions_restore_history_write(struct sessions_core *core, str text) {
     }
 }
 
-// The carry's whole change: what the old files held, and that they were read.
-struct set_carried {
-    struct sessions_save_set *set;
-    bool tried;
-    struct sessions_save_line_list closed;
-    struct sessions_save_answered_list answered;
-};
-
-static void set_put_carried(struct sessions_save_save *w, void *context) {
-    const struct set_carried *c = context;
-    w->set = c->set;
-    w->tried = c->tried;
-    w->closed = c->closed;
-    w->answered = c->answered;
-    w->carried = true;
-}
-
-// An archived file, for the carry's order: oldest first, by modification time (whole seconds), then name.
-struct set_archived {
-    int64_t mtime;
-    struct buf name;
-};
-
-static bool set_archived_before(const struct set_archived *x, const struct set_archived *y) {
-    if (x->mtime != y->mtime) {
-        return x->mtime < y->mtime;
-    }
-    return str_compare(buf_str(&x->name), buf_str(&y->name)) < 0;
-}
-
-// The archive's files put by in s's archive, the oldest first, so the newest SESSIONS_SET_ARCHIVE_MAX stay.
-static void set_carry_archive(struct allocator *a, struct save_file *s, str dir) {
-    struct buf folder;
-    buf_init(&folder, a);
-    buf_format(&folder, "%.*s/archive", (int)dir.len, dir.ptr);
-    struct platform_buf_list names;
-    platform_buf_list_init(&names, a);
-    struct error err;
-    if (platform_dir_list(buf_str(&folder), &names, &err) != status_ok) {
-        platform_buf_list_drop(&names);
-        buf_drop(&folder);
-        return;
-    }
-    struct set_archived *entries = names.len == 0 ? nullptr : ALLOC(a, struct set_archived, names.len);
-    size_t n = 0;
-    struct buf path;
-    buf_init(&path, a);
-    for (size_t i = 0; i < names.len; i++) {
-        str name = set_at(&names, i);
-        buf_clear(&path);
-        buf_format(&path, "%.*s/%.*s", (int)folder.len, folder.ptr, (int)name.len, name.ptr);
-        int64_t mtime;
-        if (!str_ends_with(name, STR(".set")) || !platform_is_file(buf_str(&path)) ||
-            platform_file_modified(buf_str(&path), &mtime, &err) != status_ok) {
-            continue;
-        }
-        struct set_archived e = {.mtime = mtime};
-        buf_init(&e.name, a);
-        buf_put(&e.name, name);
-        size_t at = n;
-        while (at > 0 && set_archived_before(&e, &entries[set_minus(at, 1)])) {
-            entries[at] = entries[set_minus(at, 1)];
-            at--;
-        }
-        entries[at] = e;
-        n++;
-    }
-    for (size_t i = 0; i < n; i++) {
-        buf_clear(&path);
-        buf_format(&path, "%.*s/%.*s", (int)folder.len, folder.ptr, (int)entries[i].name.len, entries[i].name.ptr);
-        struct sessions_set_snap snap;
-        if (set_plus(i, SESSIONS_SET_ARCHIVE_MAX) >= n && set_read_snap(a, buf_str(&path), &snap)) {
-            struct sessions_save_set m;
-            set_message(a, &snap, &m);
-            if (save_archive_put(s, buf_str(&entries[i].name), &sessions_save_set_desc, &m, SESSIONS_SET_ARCHIVE_MAX,
-                                 &err) != status_ok) {
-                set_log_error(STR("an archived session set can't be carried into the save"), &err);
-            }
-            set_lines_drop(a, &m.windows);
-            sessions_set_snap_drop(&snap);
-        }
-        buf_drop(&entries[i].name);
-    }
-    if (entries != nullptr) {
-        ALLOC_DROP(a, entries, names.len);
-    }
-    buf_drop(&path);
-    platform_buf_list_drop(&names);
-    buf_drop(&folder);
-}
-
-enum status sessions_set_carry(struct allocator *a, struct save_file *s, const str *dir, str socket,
-                               const str *history, struct error *err) {
-    struct sessions_set_snap live;
-    sessions_set_snap_init(&live, a);
-    struct sessions_save_set live_m = {0};
-    struct set_carried c = {0};
-    struct buf path;
-    buf_init(&path, a);
-    struct buf data;
-    buf_init(&data, a);
-    struct buf body;
-    buf_init(&body, a);
-    enum status st = status_ok;
-    if (dir != nullptr) {
-        // The archive and the set set aside go first: a carry cut short is made again whole, by the same names.
-        set_carry_archive(a, s, *dir);
-        set_snapshot_path(*dir, socket, STR("-previous"), &path);
-        struct sessions_set_snap previous;
-        if (set_read_snap(a, buf_str(&path), &previous)) {
-            struct sessions_save_set m;
-            set_message(a, &previous, &m);
-            st = save_aside_put(s, &sessions_save_set_desc, &m, err);
-            set_lines_drop(a, &m.windows);
-            sessions_set_snap_drop(&previous);
-        }
-        set_snapshot_path(*dir, socket, STR(""), &path);
-        if (set_read_snap(a, buf_str(&path), &live)) {
-            set_message(a, &live, &live_m);
-            c.set = &live_m;
-        }
-        buf_clear(&path);
-        buf_format(&path, "%.*s/live/%.*s-previous.tried", (int)dir->len, dir->ptr, (int)socket.len, socket.ptr);
-        c.tried = platform_file_exists(buf_str(&path));
-        set_closed_path(*dir, &path);
-        if (set_read_file(buf_str(&path), &data)) {
-            sessions_set_parse_closed(buf_str(&data), &body);
-        }
-    }
-    // closed-windows' lines, newest first, each its time and its reopen line's fields.
-    size_t nclosed = 0;
-    for (size_t i = 0; i < body.len; i++) {
-        nclosed = body.ptr[i] == '\n' ? set_plus(nclosed, 1) : nclosed;
-    }
-    struct platform_buf_list *lines = nclosed == 0 ? nullptr : ALLOC(a, struct platform_buf_list, nclosed);
-    struct sessions_save_line *closed = nclosed == 0 ? nullptr : ALLOC_ZEROED(a, struct sessions_save_line, nclosed);
-    c.closed.items = closed;
-    str rest = buf_str(&body);
-    while (c.closed.len < nclosed && rest.len != 0) {
-        size_t nl = str_find(rest, STR("\n"));
-        platform_buf_list_init(&lines[c.closed.len], a);
-        sessions_set_split(str_slice(rest, 0, nl), &lines[c.closed.len]);
-        set_line_message(a, &lines[c.closed.len], &closed[c.closed.len]);
-        c.closed.len++;
-        rest = nl == rest.len ? STR("") : str_slice(rest, set_plus(nl, 1), set_minus(rest.len, set_plus(nl, 1)));
-    }
-    // The history file's kind:line lines.
-    struct buf history_text;
-    buf_init(&history_text, a);
-    size_t nanswered = 0;
-    if (history != nullptr && set_read_file(*history, &history_text)) {
-        nanswered = set_answered_of(a, buf_str(&history_text), &c.answered);
-    }
-    struct sessions_save_save read = {0};
-    struct sessions_save_save write = {0};
-    struct set_change_box box = {set_put_carried, &c};
-    if (st == status_ok) {
-        st = save_update(s, a, &sessions_save_save_desc, &read, &write, set_change_call, &box, err);
-    }
-    lang_clear(a, &sessions_save_save_desc, &read);
-    if (c.answered.items != nullptr) {
-        ALLOC_DROP(a, c.answered.items, nanswered);
-    }
-    buf_drop(&history_text);
-    for (size_t i = 0; i < c.closed.len; i++) {
-        if (closed[i].fields.items != nullptr) {
-            ALLOC_DROP(a, closed[i].fields.items, closed[i].fields.len);
-        }
-        platform_buf_list_drop(&lines[i]);
-    }
-    if (nclosed != 0) {
-        ALLOC_DROP(a, closed, nclosed);
-        ALLOC_DROP(a, lines, nclosed);
-    }
-    set_lines_drop(a, &live_m.windows);
-    sessions_set_snap_drop(&live);
-    buf_drop(&body);
-    buf_drop(&data);
-    buf_drop(&path);
-    return st;
-}
-
 // What ix/save gave of the set home kept, on its way to the loop.
 struct set_came_box {
     struct allocator *a;
@@ -1519,41 +1310,150 @@ static struct save_file *set_save(struct sessions_core *core) {
         ALLOC_DROP(core->a, f, 1);
         return nullptr;
     }
-    bool carried = m.carried;
     lang_clear(core->a, &sessions_save_save_desc, &m);
     st->save = f;
     // The set home kept, if it comes after this open found none (home out of reach as ix started): ix/save gives it on
     // its own thread, and it is brought beside what is here on the loop (backend 4.1, 4.4).
     st->came_line = sessions_door_line(core, core->a);
     save_on_came(f, set_came, st->came_line);
-    if (!carried) {
-        struct buf dir;
-        buf_init(&dir, core->a);
-        struct buf history;
-        buf_init(&history, core->a);
-        str d = {0};
-        str h = {0};
-        bool has_dir = set_dir(core, &dir);
-        if (has_dir) {
-            d = buf_str(&dir);
-        }
-        bool has_history = sessions_status_history_file(core, &history);
-        if (has_history) {
-            h = buf_str(&history);
-        }
-        if (sessions_set_carry(core->a, f, has_dir ? &d : nullptr, set_socket_name(core), has_history ? &h : nullptr,
-                               &err) != status_ok) {
-            set_log_error(STR("the session set's old files can't be carried into its save: they are read again at the "
-                              "next start"),
-                          &err);
-        } else {
-            sessions_log_event(STR("the session set's old files are carried into its save, and left as they were"),
-                               nullptr, 0);
-        }
-        buf_drop(&history);
-        buf_drop(&dir);
-    }
     return f;
+}
+
+// --- What builds before kept --------------------------------------------------------------------------
+//
+// A set of this PC's Windows names its folders as Windows did (D:\repos), and one of an older ix a pane's app by its words,
+// ix.exe's file first at times. Each is written anew as it is kept today, once: a folder as its place here, there or not, and
+// an app as its run, typed (the registry's pane_carry), or without ix's name where it has none.
+
+// *s is now, in a: always true.
+static bool set_now_is(struct allocator *a, str *s, const struct buf *now) {
+    lang_str_drop(a, s);
+    *s = lang_str_copy(a, buf_str(now));
+    return true;
+}
+
+static bool set_folder_now(struct allocator *a, str *folder) {
+    struct buf now;
+    buf_init(&now, a);
+    const bool is = !platform_path_is_absolute(*folder) && platform_folder_from_windows(*folder, &now) &&
+                    set_now_is(a, folder, &now);
+    buf_drop(&now);
+    return is;
+}
+
+// The start command of a pane in folder.
+static bool set_start_now(struct sessions_core *core, str folder, str *start) {
+    struct lang_strs words = {0};
+    struct error ignored;
+    struct buf now;
+    buf_init(&now, core->a);
+    if (start->len != 0 && !str_starts_with(*start, STR(SESSIONS_SET_RUN)) &&
+        lang_words_split(core->a, *start, &words, &ignored) == status_ok) {
+        const size_t at = sessions_words_app_at(words.items, words.len);
+        struct lang_app_run *run = nullptr;
+        if (words.len > at && core->registry->pane_carry != nullptr) {
+            run = core->registry->pane_carry(core, core->a, &words.items[at], set_minus(words.len, at), folder);
+        }
+        if (run != nullptr) {
+            sessions_set_run_start(run, &now);
+        } else if (at != 0) {
+            lang_words_join(&words.items[at], set_minus(words.len, at), &now);
+        }
+        lang_free(core->a, &lang_app_run_desc, run);
+    }
+    lang_strs_drop(core->a, &words);
+    const bool is = now.len != 0 && set_now_is(core->a, start, &now);
+    buf_drop(&now);
+    return is;
+}
+
+// A tab's line, its session's folder at folder and its panes from panes on.
+static bool set_line_now(struct sessions_core *core, struct sessions_save_line *l, size_t folder, size_t panes) {
+    bool news = l->fields.len > folder && set_folder_now(core->a, &l->fields.items[folder]);
+    for (size_t at = panes; set_plus(at, SESSIONS_SET_PANE_FIELDS) <= l->fields.len;
+         at = set_plus(at, SESSIONS_SET_PANE_FIELDS)) {
+        news = set_folder_now(core->a, &l->fields.items[at]) || news;
+        news = set_start_now(core, l->fields.items[at], &l->fields.items[set_plus(at, 3)]) || news;
+    }
+    return news;
+}
+
+static bool set_set_now(struct sessions_core *core, struct sessions_save_set *m) {
+    bool news = false;
+    for (size_t i = 0; m != nullptr && i < m->windows.len; i++) {
+        news = set_line_now(core, &m->windows.items[i], 5, SESSIONS_SET_WINDOW_PANES) || news;
+    }
+    return news;
+}
+
+static void set_put_now(struct sessions_save_save *w, void *context) {
+    const struct sessions_save_save *m = context;
+    w->set = m->set;
+    w->closed = m->closed;
+}
+
+// The archive, all put again from the oldest on when one of them changed, which keeps their order.
+STATUS static enum status set_archive_now(struct sessions_core *core, struct save_file *f, size_t *count, struct error *err) {
+    struct platform_buf_list names;
+    platform_buf_list_init(&names, core->a);
+    enum status st = save_archive_names(f, &names, err);
+    struct sessions_save_set *sets = names.len == 0 ? nullptr : ALLOC_ZEROED(core->a, struct sessions_save_set, names.len);
+    for (size_t i = 0; st == status_ok && i < names.len; i++) {
+        bool found = false;
+        st = save_archive_read(f, set_at(&names, i), core->a, &sessions_save_set_desc, &sets[i], &found, err);
+        *count = set_plus(*count, st == status_ok && set_set_now(core, &sets[i]) ? 1 : 0);
+    }
+    for (size_t i = names.len; st == status_ok && *count != 0 && i-- > 0;) {
+        st = save_archive_put(f, set_at(&names, i), &sessions_save_set_desc, &sets[i], SESSIONS_SET_ARCHIVE_MAX, err);
+    }
+    for (size_t i = 0; i < names.len; i++) {
+        lang_clear(core->a, &sessions_save_set_desc, &sets[i]);
+    }
+    if (sets != nullptr) {
+        ALLOC_DROP(core->a, sets, names.len);
+    }
+    platform_buf_list_drop(&names);
+    return st;
+}
+
+static void set_all_now(struct sessions_core *core) {
+    struct save_file *f = set_save(core);
+    if (f == nullptr || save_lent()) {
+        return;
+    }
+    struct sessions_save_save m = {0};
+    struct sessions_save_set aside = {0};
+    struct error err = {0};
+    bool found = false;
+    size_t sets = 0;
+    if (set_read(core, &m)) {
+        bool news = set_set_now(core, m.set);
+        for (size_t i = 0; i < m.closed.len; i++) {
+            news = set_line_now(core, &m.closed.items[i], 2, SESSIONS_SET_CLOSED_PANES) || news;
+        }
+        sets = news && set_change(core, set_put_now, &m) ? 1 : 0;
+    }
+    enum status st = save_aside_read(f, core->a, &sessions_save_set_desc, &aside, &found, &err);
+    if (st == status_ok && found && set_set_now(core, &aside)) {
+        st = save_aside_put(f, &sessions_save_set_desc, &aside, &err);
+        sets++;
+    }
+    size_t archived = 0;
+    if (st == status_ok) {
+        st = set_archive_now(core, f, &archived, &err);
+    }
+    if (st != status_ok) {
+        set_log_error(STR("the session sets of builds before can't all be written as sets are now"), &err);
+    } else if (sets != 0 || archived != 0) {
+        struct buf n;
+        buf_init(&n, core->a);
+        buf_format(&n, "%zu", set_plus(sets, archived));
+        struct sessions_log_field fields[] = {{STR("sets"), buf_str(&n), false}};
+        sessions_log_event(STR("the session sets of builds before are written as sets are now"), fields, 1);
+        buf_drop(&n);
+    }
+    lang_clear(core->a, &sessions_save_set_desc, &aside);
+    lang_clear(core->a, &sessions_save_save_desc, &m);
 }
 
 // ss_take_earlier: before the first write, the set an earlier server of this name left becomes the set set aside, to
@@ -1566,6 +1466,7 @@ static void set_take_earlier(struct sessions_core *core) {
     struct sessions_set_state *st = set_state(core);
     st->set_aside = true;
     st->new_server = true;
+    set_all_now(core);
     struct sessions_save_save m = {0};
     struct sessions_set_snap snap;
     sessions_set_snap_init(&snap, a);

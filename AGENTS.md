@@ -17,6 +17,6 @@ This is tmux's core, ported to C for the ix world (README.md, ORD-253).
   - no pointer arithmetic: index instead
   - a file that reads bytes from outside is marked `// house: counter` and checks its size arithmetic with `ckd_*` (ix/vt's `wire.c`, `image_sixel.c` and `image_kitty.c` are, since they moved there, ORD-537)
 - **Building:**
-  - Build with `bootstrap test ix/sessions=<folder>` in an ix/ix checkout.
+  - Build with `genesis part ix/sessions:<branch>`, from a pushed branch.
   - Every test leaves nothing allocated. Process-wide tables live on `alloc_process()`, which the leak report lists as kept.
 - **Never end a process by image name on any PC:** end only what you started, by the PID you recorded.

@@ -195,14 +195,6 @@ void sessions_set_unfield(str s, struct buf *out);
 void sessions_set_split(str line, struct platform_buf_list *out);
 // ss_fields_ok: is n a good field count for a window line (marks at marks)?
 bool sessions_set_fields_ok(size_t n, size_t marks);
-// ss_closed_read's parse: the old closed-windows' lines, newest first, without its version line,
-// appended to out; nothing for a file that isn't this world's.
-void sessions_set_parse_closed(str data, struct buf *out);
-// The set's files kept before its save, read once into s (sessions' save, opened, with nothing carried yet): from
-// dir (@session-set-dir, nullptr for none) live/<socket>.set as the set, live/<socket>-previous.set set aside,
-// live/<socket>-previous.tried, closed-windows and the newest SESSIONS_SET_ARCHIVE_MAX of archive/*.set, and the answer
-// lines' history from the file history names (nullptr for none). Every file is only read: none is written, moved or
-// removed. The save is marked carried.
 // The tabs closed, newest first, appended to out: a line each, its fields with a tab between (sessions_call_tabs_closed);
 // nothing when @session-set-dir is unset.
 void sessions_restore_set_closed_text(struct sessions_core *core, struct buf *out);
@@ -211,8 +203,6 @@ void sessions_restore_set_closed_text(struct sessions_core *core, struct buf *ou
 bool sessions_restore_history_read(struct sessions_core *core, struct buf *text);
 // The history, as that text, kept in the save in place of what it held.
 void sessions_restore_history_write(struct sessions_core *core, str text);
-STATUS enum status sessions_set_carry(struct allocator *a, struct save_file *s, const str *dir, str socket,
-                                      const str *history, struct error *err);
 
 // ss_program_name: a program's name from its path: the file name without ".exe", appended to out.
 void sessions_set_program_name(str path, struct buf *out);

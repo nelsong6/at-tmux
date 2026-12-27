@@ -28,13 +28,76 @@ static void set_test_dir(const char *name, struct buf *dir) {
     }
 }
 
-static void set_test_file(str dir, const char *name, str text) {
-    struct buf path;
-    buf_init(&path, alloc_heap());
-    buf_format(&path, "%.*s/%s", (int)dir.len, dir.ptr, name);
+// text, a snapshot's, as a save's set, borrowing it; its lines from a list of the test's own.
+struct set_test_set {
+    struct sessions_set_snap snap;
+    struct sessions_save_set set;
+};
+
+static void set_test_lines(struct sessions_save_line_list *l, const struct platform_buf_list *lines, size_t n) {
+    *l = (struct sessions_save_line_list){.items = ALLOC_ZEROED(alloc_heap(), struct sessions_save_line, n), .len = n};
+    for (size_t i = 0; i < n; i++) {
+        l->items[i].fields = (struct lang_strs){.items = ALLOC(alloc_heap(), str, lines[i].len), .len = lines[i].len};
+        for (size_t k = 0; k < lines[i].len; k++) {
+            l->items[i].fields.items[k] = buf_str(&lines[i].items[k]);
+        }
+    }
+}
+
+static void set_test_lines_drop(struct sessions_save_line_list *l) {
+    for (size_t i = 0; i < l->len; i++) {
+        ALLOC_DROP(alloc_heap(), l->items[i].fields.items, l->items[i].fields.len);
+    }
+    ALLOC_DROP(alloc_heap(), l->items, l->len);
+}
+
+static void set_test_set(str text, struct set_test_set *t) {
+    sessions_set_snap_init(&t->snap, alloc_heap());
+    CHECK(sessions_set_parse_snap(text, &t->snap));
+    t->set = (struct sessions_save_set){.start = t->snap.start,
+                                        .pid = t->snap.pid,
+                                        .seen = t->snap.seen,
+                                        .stopped = t->snap.stopped,
+                                        .attached = buf_str(&t->snap.attached),
+                                        .socket = buf_str(&t->snap.socket)};
+    set_test_lines(&t->set.windows, t->snap.windows, t->snap.nwindows);
+}
+
+static void set_test_set_drop(struct set_test_set *t) {
+    set_test_lines_drop(&t->set.windows);
+    sessions_set_snap_drop(&t->snap);
+}
+
+// sessions' save as an ix before left it, at path (empty: the app's own): text its set, closed the one tab closed (empty:
+// none), and archived, when there is one, the set at-9.set of its archive.
+static void set_test_save(str path, str text, str closed, str archived) {
+    struct set_test_set t;
+    set_test_set(text, &t);
+    struct platform_buf_list line;
+    platform_buf_list_init(&line, alloc_heap());
+    struct sessions_save_save m = {.set = &t.set};
+    if (closed.len != 0) {
+        sessions_set_split(closed, &line);
+        set_test_lines(&m.closed, &line, 1);
+    }
+    struct save_file f = {0};
+    bool held = false;
     struct error err;
-    CHECK(platform_file_write(buf_str(&path), text, &err) == status_ok);
-    buf_drop(&path);
+    CHECK((path.len != 0 ? save_open_at(path, sessions_save_save_declaration, &f, &held, &err)
+                         : save_open(STR("sessions"), sessions_save_save_declaration, &f, &held, &err)) == status_ok);
+    CHECK(save_write(&f, &sessions_save_save_desc, &m, &err) == status_ok);
+    if (archived.len != 0) {
+        struct set_test_set old;
+        set_test_set(archived, &old);
+        CHECK(save_archive_put(&f, STR("at-9.set"), &sessions_save_set_desc, &old.set, 50, &err) == status_ok);
+        set_test_set_drop(&old);
+    }
+    save_close(&f);
+    if (closed.len != 0) {
+        set_test_lines_drop(&m.closed);
+    }
+    platform_buf_list_drop(&line);
+    set_test_set_drop(&t);
 }
 
 // Whatever a pane runs is an app here, started and never heard of again.
@@ -68,29 +131,25 @@ TEST(the_set_home_kept_comes_back_beside_the_sessions_opened_meanwhile) {
     struct allocator *a = alloc_heap();
     struct error err;
     platform_saves_dir_for_test();
-    // What home kept: a set of two sessions and three tabs, with a tab closed, made as Nelson's files were carried.
+    // What home kept: a set of two sessions and three tabs, with a tab closed.
     struct buf home;
     buf_init(&home, a);
     set_test_dir("set-came-home", &home);
     str h = buf_str(&home);
     struct buf sub;
     buf_init(&sub, a);
-    buf_format(&sub, "%.*s/live", (int)h.len, h.ptr);
-    CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
-    set_test_file(h, "live/at.set",
+    buf_format(&sub, "%.*s/sessions.save", (int)h.len, h.ptr);
+    set_test_save(buf_str(&sub),
                   STR(SESSIONS_SET_VERSION "\nstart\t9\npid\t2\nseen\t3\nclosed\t0\nstopped\t0\nrestoring\t0\nattached\twork\n"
                                            "socket\t/tmp/x/at\n"
                                            "window\t2\t100\t30\twork\t/w\t1\t1\tone\tL1\t0\t\t\t/w\t\tbash\t\t\n"
                                            "window\t1\t100\t30\twork\t/w\t2\t0\ttwo\tL2\t1\t@m-window=1\tfx\t/a\t\tvim\tvim "
                                            "x\t\t/b\tid9\tnode\t\t\n"
-                                           "window\t1\t80\t20\tprimary\t/p\t1\t3\tz\tL3\t0\t\t\t/p\t\tsh\t\t\n"));
-    set_test_file(h, "closed-windows", STR(SESSIONS_SET_VERSION "\n8\tkept-closed\n"));
-    buf_clear(&sub);
-    buf_format(&sub, "%.*s/sessions.save", (int)h.len, h.ptr);
+                                           "window\t1\t80\t20\tprimary\t/p\t1\t3\tz\tL3\t0\t\t\t/p\t\tsh\t\t\n"),
+                  STR("8\tkept-closed"), STR(""));
     struct save_file f = {0};
     bool held = false;
     CHECK(save_open_at(buf_str(&sub), sessions_save_save_declaration, &f, &held, &err) == status_ok);
-    CHECK(sessions_set_carry(a, &f, &h, STR("at"), nullptr, &err) == status_ok);
     struct sessions_save_save m = {0};
     enum save_got got;
     CHECK(save_read(&f, a, &sessions_save_save_desc, &m, &got, &err) == status_ok);
@@ -178,14 +237,12 @@ TEST(what_is_typed_before_the_tabs_are_back_goes_to_the_one_in_front) {
     struct error err;
     CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
     platform_set_saves_dir(buf_str(&sub)); // its own: the test before this one left a set in theirs
-    buf_clear(&sub);
-    buf_format(&sub, "%.*s/live", (int)dir.len, dir.ptr);
-    CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
-    set_test_file(buf_str(&dir), "live/at.set",
+    set_test_save(STR(""),
                   STR(SESSIONS_SET_VERSION "\nstart\t9\npid\t2\nseen\t3\nclosed\t0\nstopped\t4\nrestoring\t0\nattached\tprimary\n"
                                            "socket\t/tmp/x/at\n"
                                            "window\t1\t100\t30\tprimary\t/w\t1\t0\tone\t\t0\t\t\t/w\t\tshell\t\t1\n"
-                                           "window\t0\t100\t30\tprimary\t/w\t2\t0\ttwo\t\t0\t\t\t/w\t\tshell\t\t1\n"));
+                                           "window\t0\t100\t30\tprimary\t/w\t2\t0\ttwo\t\t0\t\t\t/w\t\tshell\t\t1\n"),
+                  STR(""), STR(""));
     struct sessions_core *core = world_core();
     buf_put(&core->server->socket_path, STR("/tmp/x/at"));
     sessions_options_set_string(core, (struct sessions_place){SESSIONS_PLACE_GLOBAL_SESSION, 0},
@@ -219,13 +276,11 @@ TEST(the_offer_to_restore_takes_no_running_text) {
     struct error err;
     CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
     platform_set_saves_dir(buf_str(&sub));
-    buf_clear(&sub);
-    buf_format(&sub, "%.*s/live", (int)dir.len, dir.ptr);
-    CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
-    set_test_file(buf_str(&dir), "live/at.set",
+    set_test_save(STR(""),
                   STR(SESSIONS_SET_VERSION "\nstart\t9\npid\t2\nseen\t3\nclosed\t0\nstopped\t4\nrestoring\t0\nattached\tprimary\n"
                                            "socket\t/tmp/x/at\n"
-                                           "window\t1\t100\t30\tprimary\t/w\t1\t0\tone\t\t0\t\t\t/w\t\tshell\t\t1\n"));
+                                           "window\t1\t100\t30\tprimary\t/w\t1\t0\tone\t\t0\t\t\t/w\t\tshell\t\t1\n"),
+                  STR(""), STR(""));
     struct sessions_core *core = world(); // in use already: the set is offered, not brought back unasked
     buf_put(&core->server->socket_path, STR("/tmp/x/at"));
     sessions_options_set_string(core, (struct sessions_place){SESSIONS_PLACE_GLOBAL_SESSION, 0},
@@ -248,6 +303,71 @@ TEST(the_offer_to_restore_takes_no_running_text) {
     sessions_restore_set_stop(core);
     sessions_core_drop(core);
     (void)platform_dir_remove_all(buf_str(&dir), &err);
+    buf_drop(&sub);
+    buf_drop(&dir);
+}
+
+static struct lang_app_run *set_test_carry(struct sessions_core *core, struct allocator *a, const str *words, size_t count,
+                                           str folder) {
+    (void)core;
+    (void)folder;
+    if (count != 1 || !str_eq(words[0], STR("tuner"))) {
+        return nullptr;
+    }
+    struct lang_shell_resume resume = {.id = STR("0123456789abcdef")};
+    struct lang_app_run run = {0};
+    lang_app_run_set_shell_resume(&run, &resume);
+    return lang_copy(a, &lang_app_run_desc, &run);
+}
+
+// The tabs and sets of an ix on this PC's Windows are written as they are kept today, none lost, and once.
+TEST(the_sets_of_builds_before_are_written_anew) {
+    struct allocator *a = alloc_heap();
+    struct buf dir;
+    buf_init(&dir, a);
+    set_test_dir("set-before", &dir);
+    struct buf sub;
+    buf_init(&sub, a);
+    buf_format(&sub, "%.*s/saves", (int)dir.len, dir.ptr);
+    struct error err;
+    CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
+    platform_set_saves_dir(buf_str(&sub));
+    set_test_save(STR(""),
+                  STR(SESSIONS_SET_VERSION "\nstart\t9\npid\t2\nseen\t3\nclosed\t0\nstopped\t4\nrestoring\t0\nattached\tprimary\n"
+                                           "socket\t/tmp/x/at\n"
+                                           "window\t1\t100\t30\tprimary\t/w\t1\t0\tone\t\t0\t\t\t/w\t\tshell\t\t1\n"),
+                  STR("8\ts\tD:\\\\repos\t1\t0\tn\tL\t0\t\t\tD:/repos/D:/repos/ix\t\ttuner\tix tuner\t1\tD:/w\tid9\tnode\tvim x\t"),
+                  STR(SESSIONS_SET_VERSION "\nstart\t9\npid\t2\nseen\t3\nclosed\t0\nstopped\t4\nrestoring\t0\nattached\tsystem\n"
+                                           "socket\t/tmp/x/at\n"
+                                           "window\t1\t100\t30\tsystem\tD:/repos\t1\t0\tone\t\t0\t\t\tC:/Users/Nelson\t\tspt\tix "
+                                           "spt\t1\n"));
+    struct sessions_core *core = world();
+    core->registry->pane_carry = set_test_carry;
+    sessions_options_set_string(core, (struct sessions_place){SESSIONS_PLACE_GLOBAL_SESSION, 0},
+                                STR("@session-set-dir"), false, buf_str(&dir));
+    sessions_restore_set_offer_try(core); // it first looks at what the server before left
+    struct buf text;
+    buf_init(&text, a);
+    sessions_restore_set_closed_text(core, &text);
+    CHECK_CONTAINS(buf_str(&text), "8\ts\t/d/repos\t1\t0\tn\tL\t0\t\t\t/d/repos/ix\t\ttuner\trun:");
+    CHECK_CONTAINS(buf_str(&text), "\t1\t/d/w\tid9\tnode\tvim x\t\n");
+    sessions_core_drop(core);
+
+    struct save_file f = {0};
+    bool held = false;
+    bool found = false;
+    struct sessions_save_set old = {0};
+    CHECK(save_open(STR("sessions"), sessions_save_save_declaration, &f, &held, &err) == status_ok);
+    CHECK(save_archive_read(&f, STR("at-9.set"), a, &sessions_save_set_desc, &old, &found, &err) == status_ok);
+    save_close(&f);
+    CHECK(found && old.windows.len == 1);
+    const struct lang_strs *l = &old.windows.items[0].fields;
+    CHECK_STR_EQ(l->items[5], STR("/d/repos"));
+    CHECK_STR_EQ(l->items[SESSIONS_SET_WINDOW_PANES], STR("/c/Users/Nelson"));
+    CHECK_STR_EQ(l->items[SESSIONS_SET_WINDOW_PANES + 3], STR("spt"));
+    lang_clear(a, &sessions_save_set_desc, &old);
+    (void)platform_dir_remove_all(buf_str(&dir), &err);
+    buf_drop(&text);
     buf_drop(&sub);
     buf_drop(&dir);
 }

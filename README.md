@@ -245,9 +245,9 @@ The files that read the stream a replaced server wrote (`src/server_upgrade.c` a
 
 ## Building and testing
 
-In an ix/ix checkout (its ix.md, §8.1), naming this one's folder:
+From a pushed branch (a session in ix has its `build` tool):
 
-    bootstrap test ix/sessions=<this checkout>
+    genesis part ix/sessions:<branch>
 
 That builds the tests under ASan and UBSan and runs them, with ix/base's leak report failing a test that leaves anything allocated. The process-wide tables (the width overrides, the long characters, the hyperlinks list) are kept for the process's life on `alloc_process()`, which the report lists as kept.
 
