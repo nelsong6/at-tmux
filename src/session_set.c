@@ -2811,6 +2811,7 @@ static void set_job_free(struct allocator *a, struct sessions_set_job *job) {
     sessions_set_steps_drop(a, &job->steps);
     buf_drop(&job->failures);
     buf_drop(&job->shells);
+    buf_drop(&job->elsewhere);
     platform_buf_list_drop(&job->files);
     for (size_t i = 0; i < job->nsnaps; i++) {
         sessions_set_snap_drop(&job->snaps[i]);
@@ -2869,6 +2870,7 @@ static void set_job_start(struct sessions_core *core, struct sessions_set_snap *
     struct sessions_set_job *job = ALLOC_ZEROED(a, struct sessions_set_job, 1);
     buf_init(&job->failures, a);
     buf_init(&job->shells, a);
+    buf_init(&job->elsewhere, a);
     buf_init(&job->fresh, a);
     for (size_t i = 0; i < plan.steps.len; i++) {
         if (plan.steps.items[i].has_window) {
@@ -3056,6 +3058,9 @@ static void set_job_result(const struct sessions_set_job *job, struct buf *out) 
     if (job->shells.len != 0) {
         buf_format(out, ", a shell in place of: %.*s", (int)job->shells.len, job->shells.ptr);
     }
+    if (job->elsewhere.len != 0) {
+        buf_format(out, ", started in another folder: %.*s", (int)job->elsewhere.len, job->elsewhere.ptr);
+    }
 }
 
 // ss_job_end: the job is over. done means it ran to its end, so its snapshots go to the archive; a
@@ -3084,7 +3089,7 @@ static void set_job_end(struct sessions_core *core, bool done) {
     struct buf result;
     buf_init(&result, a);
     set_job_result(job, &result);
-    bool problem = job->failed != 0 || job->shells.len != 0;
+    bool problem = job->failed != 0 || job->shells.len != 0 || job->elsewhere.len != 0;
     if (done) {
         st->has_job_last = true;
         set_copy(&st->job_last, buf_str(&result));
@@ -3156,6 +3161,22 @@ void sessions_restore_set_start_failed(struct sessions_core *core, str cause) {
     sessions_server_add_message(core, buf_str(&message));
     struct sessions_log_field fields[] = {{STR("cause"), cause, false}};
     sessions_log_message(STR("tab reopen started a shell"), fields, 1);
+    set_job_show(core, buf_str(&message), 0);
+    buf_drop(&message);
+}
+
+void sessions_restore_set_started_elsewhere(struct sessions_core *core, str where) {
+    struct sessions_log_field fields[] = {{STR("where"), where, false}};
+    sessions_log_message(STR("a pane's folder isn't there: its program started in another"), fields, 1);
+    struct sessions_set_job *job = set_state(core)->job;
+    if (job != nullptr) {
+        buf_format(&job->elsewhere, "%s%.*s", job->elsewhere.len == 0 ? "" : "; ", (int)where.len, where.ptr);
+        return;
+    }
+    struct buf message;
+    buf_init(&message, core->a);
+    buf_format(&message, "started in %.*s", (int)where.len, where.ptr);
+    sessions_server_add_message(core, buf_str(&message));
     set_job_show(core, buf_str(&message), 0);
     buf_drop(&message);
 }

@@ -234,17 +234,29 @@ void sessions_spawn_start_folder(const str *cwd, struct buf *out) {
     buf_drop(&home);
 }
 
+// folder, appended to out; one of Windows' form as its place on this PC, there or not, and true.
+static bool spawn_place_here(str folder, struct buf *out) {
+    const size_t before = out->len;
+    if (platform_folder_from_windows(folder, out)) {
+        // Not a Linux folder with such a step in its name; one that isn't absolute would be looked for in ix's own folder.
+        if (!(platform_path_is_absolute(folder) && sessions_spawn_is_folder(folder, false))) {
+            return true;
+        }
+        out->len = before;
+    }
+    buf_put(out, folder);
+    return false;
+}
+
 bool sessions_spawn_folder_here(str folder, struct buf *out) {
     struct buf here;
     buf_init(&here, out->a);
-    // Not a Linux folder with such a step in its name; one that isn't absolute would be looked for in ix's own folder.
-    const bool windows = platform_folder_from_windows(folder, &here) &&
-                         !(platform_path_is_absolute(folder) && sessions_spawn_is_folder(folder, false));
+    const bool windows = spawn_place_here(folder, &here);
+    const str place = buf_str(&here);
     if (windows) {
-        const str place = buf_str(&here);
         sessions_spawn_start_folder(&place, out);
     } else {
-        buf_put(out, folder);
+        buf_put(out, place);
     }
     buf_drop(&here);
     return windows;
@@ -315,7 +327,7 @@ static bool spawn_cwd(struct sessions_core *core, const struct sessions_spawn_co
         sessions_format_expand_context(core, sc->client, ts, nullptr, nullptr, *sc->cwd, &given);
         struct buf cwd;
         buf_init(&cwd, core->a);
-        (void)sessions_spawn_folder_here(buf_str(&given), &cwd);
+        (void)spawn_place_here(buf_str(&given), &cwd); // one that isn't there is spawn_start's to see and say
         buf_drop(&given);
         if (platform_path_is_absolute(buf_str(&cwd))) {
             buf_put(out, buf_str(&cwd));
@@ -348,6 +360,11 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
     buf_init(&folder, a);
     str pane_cwd = buf_str(&wp->cwd);
     sessions_spawn_start_folder(wp->has_cwd ? &pane_cwd : nullptr, &folder);
+    struct buf elsewhere; // what is said where it starts in another folder than its own
+    buf_init(&elsewhere, a);
+    if (wp->has_cwd && pane_cwd.len != 0 && !str_eq(pane_cwd, buf_str(&folder))) {
+        buf_format(&elsewhere, "%.*s, as %.*s isn't there", (int)folder.len, folder.ptr, (int)pane_cwd.len, pane_cwd.ptr);
+    }
     sessions_environment_set(child, STR("PWD"), 0, buf_str(&folder));
 
     size_t count = wp->nwords;
@@ -392,6 +409,10 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
         spawn_set_words(sessions_core_pane(core, new_wp), shell, 3);
         buf_drop(&text);
     }
+    if (ok && elsewhere.len != 0) {
+        sessions_restore_set_started_elsewhere(core, buf_str(&elsewhere));
+    }
+    buf_drop(&elsewhere);
     if (env != nullptr) {
         ALLOC_DROP(a, env, env_count);
     }
