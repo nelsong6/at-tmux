@@ -192,7 +192,8 @@ bool sessions_menu_open(struct sessions_core *core, const struct sessions_key_pr
                         struct sessions_menu_place x, struct sessions_menu_place y, struct sessions_menu_entry *entries,
                         size_t count);
 
-// A built-in menu centred on a client with no command item (the session-set offer): a pick runs
+// A built-in menu centred on a client with no command item (the session-set offer), which opens by itself
+// (SESSIONS_MENU_PASSES): a pick runs
 // its entry's action (taken) for the client, and a menu closed without one calls closed. False if
 // the client isn't there or the menu doesn't fit.
 typedef void sessions_menu_closed(struct sessions_core *core, uint32_t client);
