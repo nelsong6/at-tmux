@@ -1,4 +1,4 @@
-// The world's shell: its app's words, a pane's app read from an older build's command line, its link beside
+// The world's shell: its app's words, its link beside
 // the world's file, and a line run by it in this process.
 #include "sessions/world_shell.h"
 
@@ -36,16 +36,6 @@ void sessions_shell_line_words(struct allocator *a, str line, struct sessions_wo
     shell_words_with(a, 3, out);
     buf_put(&out->words[1], STR("-c"));
     buf_put(&out->words[2], line);
-}
-
-size_t sessions_words_app_at(const str *words, size_t count) {
-    if (count < 2 || words[0].len == 0) {
-        return 0;
-    }
-    // ix.exe's path, any build's (its file's name is the world's), or the set's token for it.
-    bool world = str_eq(words[0], STR(SESSIONS_SET_WORLD)) ||
-                 platform_is_world_name(platform_path_file_name(words[0]));
-    return world ? 1 : 0;
 }
 
 void sessions_shell_link(struct buf *out) {

@@ -197,12 +197,6 @@ struct sessions_registry {
     // isn't open asks this before making it from what was saved, so a window of the world's comes back as the world
     // makes it. nullptr: this world has none.
     bool (*system_window)(struct sessions_core *core, str window, struct error *err);
-    // A pane a build before ran an app of ours in by its name and words (words[0] the app), which a session set it
-    // saved holds in place of a run: that app's run, read once from the words in folder by the app the world's table
-    // names (entry's), as a new run from a, which the pane is opened holding; nullptr when no app of ours makes one of
-    // them (an outsider's words stay words). nullptr: this world has no table.
-    struct lang_app_run *(*pane_carry)(struct sessions_core *core, struct allocator *a, const str *words, size_t count,
-                                       str folder);
     // The name of the app of the world's table that takes run's case (entry's), whose menu app draws a typed menu
     // (menu_channel.c: a main menu's start holds its run, never a program's name); "" for none. nullptr: this world
     // has no table, and no typed menu opens.

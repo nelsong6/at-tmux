@@ -122,8 +122,6 @@ void sessions_handover_platform_clear(struct sessions_handover_state *h);
 #define SESSIONS_SET_CLOSED_MAX 25
 #define SESSIONS_SET_ARCHIVE_MAX 50
 #define SESSIONS_SET_VERSION "ix-session-set 1"
-// The world's own file, first in a saved start command: whichever build runs it again.
-#define SESSIONS_SET_WORLD "ix"
 // The session the world makes for the apps it keeps (entry's entry_programs_system_session).
 #define SESSIONS_SET_SYSTEM "system"
 
@@ -211,11 +209,10 @@ void sessions_set_program_name(str path, struct buf *out);
 // run sessions_set_resume_run's; nullptr for no ID.
 struct lang_program *sessions_set_resume_program(struct allocator *a, str id);
 // A Claude session's saved ID resumed in folder: claude-harness's window, typed (ClaudeHarnessWindow, its resume and
-// dir); the world's shell's (shell:<id>), the shell taking up that save (ShellResume, with folder where that is a Windows
-// one's place here); as a new run from a; nullptr for no ID or Codex's.
-struct lang_app_run *sessions_set_resume_run(struct allocator *a, str folder, bool windows, str id);
+// dir); the world's shell's (shell:<id>), the shell taking up that save (ShellResume); as a new run from a; nullptr for no ID or Codex's.
+struct lang_app_run *sessions_set_resume_run(struct allocator *a, str folder, str id);
 // ss_add_program: a pane's program in folder, as a new program from a: its agent resumed, else its
-// start command rerun (its app and words; ix.exe's token an older build wrote first is dropped), else
+// start command rerun (its app and words), else
 // the shell. *rerun says whether it reruns a start command.
 struct lang_program *sessions_set_pane_program(struct allocator *a, str folder, str id, str start, bool *rerun);
 // A pane's start command that is its app's run typed (SESSIONS_SET_RUN), as a new run from a; nullptr for any other

@@ -37,10 +37,7 @@
 // (claude-harness's window, typed, resuming it: sessions_set_resume_run; `codex --no-daemon resume <id>`). The world's
 // shell comes back as it was, from the save its pane option @shell-session names (ShellResume, typed; ix/shell). A
 // pane holding its app's run typed (pane.h's run) saves that run (SESSIONS_SET_RUN) and starts it again. Any other pane
-// started with a command saves it and reruns it, unless set_pane_rerun says not to; one a build before saved running an
-// app of ours by its words comes back holding that app's run, read once from them (the registry's pane_carry). A set
-// holding the system session has the
-// world make it first, its windows the world's own (sessions_set_system_first). The rest are shells in
+// started with a command saves it and reruns it, unless set_pane_rerun says not to. A set holding the system session has the world make it first, its windows the world's own (sessions_set_system_first). The rest are shells in
 // their folders, as is a pane whose program can't start (`tab new -R`), which
 // sessions_restore_set_start_failed reports.
 //
@@ -77,7 +74,6 @@
 #include "save/save.h"
 #include "save/save.inc"
 #include "platform/core.h"
-#include "platform/folders.h"
 #include "platform/jobs.h"
 #include "platform/system.h"
 
@@ -662,8 +658,7 @@ static void set_window_marks(const struct sessions_core *core, uint32_t tab, str
 }
 
 // cmd_stringify_argv: a pane's words as one line, its app then the app's words, each quoted where it
-// needs to be. (A build before this one wrote ix.exe's file first, as SESSIONS_SET_WORLD: the restore
-// reads that once and drops it.)
+// needs to be.
 static void set_stringify(const struct sessions_core *core, const struct sessions_pane *p, struct buf *out) {
     if (p->run != nullptr) {
         // Its app's run, typed: no words.
@@ -1319,143 +1314,6 @@ static struct save_file *set_save(struct sessions_core *core) {
     return f;
 }
 
-// --- What builds before kept --------------------------------------------------------------------------
-//
-// A set of this PC's Windows names its folders as Windows did (D:\repos), and one of an older ix a pane's app by its words,
-// ix.exe's file first at times. Each is written anew as it is kept today, once: a folder as its place here, there or not, and
-// an app as its run, typed (the registry's pane_carry), or without ix's name where it has none.
-
-// *s is now, in a: always true.
-static bool set_now_is(struct allocator *a, str *s, const struct buf *now) {
-    lang_str_drop(a, s);
-    *s = lang_str_copy(a, buf_str(now));
-    return true;
-}
-
-static bool set_folder_now(struct allocator *a, str *folder) {
-    struct buf now;
-    buf_init(&now, a);
-    const bool is = !platform_path_is_absolute(*folder) && platform_folder_from_windows(*folder, &now) &&
-                    set_now_is(a, folder, &now);
-    buf_drop(&now);
-    return is;
-}
-
-// The start command of a pane in folder.
-static bool set_start_now(struct sessions_core *core, str folder, str *start) {
-    struct lang_strs words = {0};
-    struct error ignored;
-    struct buf now;
-    buf_init(&now, core->a);
-    if (start->len != 0 && !str_starts_with(*start, STR(SESSIONS_SET_RUN)) &&
-        lang_words_split(core->a, *start, &words, &ignored) == status_ok) {
-        const size_t at = sessions_words_app_at(words.items, words.len);
-        struct lang_app_run *run = nullptr;
-        if (words.len > at && core->registry->pane_carry != nullptr) {
-            run = core->registry->pane_carry(core, core->a, &words.items[at], set_minus(words.len, at), folder);
-        }
-        if (run != nullptr) {
-            sessions_set_run_start(run, &now);
-        } else if (at != 0) {
-            lang_words_join(&words.items[at], set_minus(words.len, at), &now);
-        }
-        lang_free(core->a, &lang_app_run_desc, run);
-    }
-    lang_strs_drop(core->a, &words);
-    const bool is = now.len != 0 && set_now_is(core->a, start, &now);
-    buf_drop(&now);
-    return is;
-}
-
-// A tab's line, its session's folder at folder and its panes from panes on.
-static bool set_line_now(struct sessions_core *core, struct sessions_save_line *l, size_t folder, size_t panes) {
-    bool news = l->fields.len > folder && set_folder_now(core->a, &l->fields.items[folder]);
-    for (size_t at = panes; set_plus(at, SESSIONS_SET_PANE_FIELDS) <= l->fields.len;
-         at = set_plus(at, SESSIONS_SET_PANE_FIELDS)) {
-        news = set_folder_now(core->a, &l->fields.items[at]) || news;
-        news = set_start_now(core, l->fields.items[at], &l->fields.items[set_plus(at, 3)]) || news;
-    }
-    return news;
-}
-
-static bool set_set_now(struct sessions_core *core, struct sessions_save_set *m) {
-    bool news = false;
-    for (size_t i = 0; m != nullptr && i < m->windows.len; i++) {
-        news = set_line_now(core, &m->windows.items[i], 5, SESSIONS_SET_WINDOW_PANES) || news;
-    }
-    return news;
-}
-
-static void set_put_now(struct sessions_save_save *w, void *context) {
-    const struct sessions_save_save *m = context;
-    w->set = m->set;
-    w->closed = m->closed;
-}
-
-// The archive, all put again from the oldest on when one of them changed, which keeps their order.
-STATUS static enum status set_archive_now(struct sessions_core *core, struct save_file *f, size_t *count, struct error *err) {
-    struct platform_buf_list names;
-    platform_buf_list_init(&names, core->a);
-    enum status st = save_archive_names(f, &names, err);
-    struct sessions_save_set *sets = names.len == 0 ? nullptr : ALLOC_ZEROED(core->a, struct sessions_save_set, names.len);
-    for (size_t i = 0; st == status_ok && i < names.len; i++) {
-        bool found = false;
-        st = save_archive_read(f, set_at(&names, i), core->a, &sessions_save_set_desc, &sets[i], &found, err);
-        *count = set_plus(*count, st == status_ok && set_set_now(core, &sets[i]) ? 1 : 0);
-    }
-    for (size_t i = names.len; st == status_ok && *count != 0 && i-- > 0;) {
-        st = save_archive_put(f, set_at(&names, i), &sessions_save_set_desc, &sets[i], SESSIONS_SET_ARCHIVE_MAX, err);
-    }
-    for (size_t i = 0; i < names.len; i++) {
-        lang_clear(core->a, &sessions_save_set_desc, &sets[i]);
-    }
-    if (sets != nullptr) {
-        ALLOC_DROP(core->a, sets, names.len);
-    }
-    platform_buf_list_drop(&names);
-    return st;
-}
-
-static void set_all_now(struct sessions_core *core) {
-    struct save_file *f = set_save(core);
-    if (f == nullptr || save_lent()) {
-        return;
-    }
-    struct sessions_save_save m = {0};
-    struct sessions_save_set aside = {0};
-    struct error err = {0};
-    bool found = false;
-    size_t sets = 0;
-    if (set_read(core, &m)) {
-        bool news = set_set_now(core, m.set);
-        for (size_t i = 0; i < m.closed.len; i++) {
-            news = set_line_now(core, &m.closed.items[i], 2, SESSIONS_SET_CLOSED_PANES) || news;
-        }
-        sets = news && set_change(core, set_put_now, &m) ? 1 : 0;
-    }
-    enum status st = save_aside_read(f, core->a, &sessions_save_set_desc, &aside, &found, &err);
-    if (st == status_ok && found && set_set_now(core, &aside)) {
-        st = save_aside_put(f, &sessions_save_set_desc, &aside, &err);
-        sets++;
-    }
-    size_t archived = 0;
-    if (st == status_ok) {
-        st = set_archive_now(core, f, &archived, &err);
-    }
-    if (st != status_ok) {
-        set_log_error(STR("the session sets of builds before can't all be written as sets are now"), &err);
-    } else if (sets != 0 || archived != 0) {
-        struct buf n;
-        buf_init(&n, core->a);
-        buf_format(&n, "%zu", set_plus(sets, archived));
-        struct sessions_log_field fields[] = {{STR("sets"), buf_str(&n), false}};
-        sessions_log_event(STR("the session sets of builds before are written as sets are now"), fields, 1);
-        buf_drop(&n);
-    }
-    lang_clear(core->a, &sessions_save_set_desc, &aside);
-    lang_clear(core->a, &sessions_save_save_desc, &m);
-}
-
 // ss_take_earlier: before the first write, the set an earlier server of this name left becomes the set set aside, to
 // offer. One that ended with its last session, that no client ever showed, or left by a server that died in a
 // restore unasked, is archived instead, and so is any while a set is set aside that nobody has taken or turned down
@@ -1466,7 +1324,6 @@ static void set_take_earlier(struct sessions_core *core) {
     struct sessions_set_state *st = set_state(core);
     st->set_aside = true;
     st->new_server = true;
-    set_all_now(core);
     struct sessions_save_save m = {0};
     struct sessions_set_snap snap;
     sessions_set_snap_init(&snap, a);
@@ -1859,38 +1716,6 @@ STATUS static enum status set_do_pane(const struct sessions_core *core, const st
 
 static bool set_client_named(const struct sessions_core *core, str name, uint32_t *out);
 
-// What a step's pane is opened with: its program and run as saved, or, for a pane a build before saved running an app
-// of ours by its words, that app's run, read once from them (the registry's pane_carry), and its folder without the
-// words.
-struct set_opened {
-    const struct lang_program *program;
-    const struct lang_app_run *run;
-    struct lang_program folder;
-    struct lang_app_run *carried; // the run read from the words, owned; nullptr for none
-};
-
-static struct set_opened set_carry(struct sessions_core *core, const struct sessions_set_do *d) {
-    struct set_opened c = {.program = d->program, .run = d->run};
-    struct lang_app_run *(*carry)(struct sessions_core *, struct allocator *, const str *, size_t, str) =
-        core->registry->pane_carry;
-    if (d->run != nullptr || d->program == nullptr || d->program->argv.len == 0 || carry == nullptr) {
-        return c;
-    }
-    c.carried = carry(core, core->a, d->program->argv.items, d->program->argv.len, d->program->working_directory);
-    if (c.carried != nullptr) {
-        c.folder = *d->program;
-        c.folder.argv = (struct lang_strs){0};
-        c.program = &c.folder;
-        c.run = c.carried;
-    }
-    return c;
-}
-
-static void set_opened_drop(struct sessions_core *core, struct set_opened *c) {
-    lang_free(core->a, &lang_app_run_desc, c->carried);
-    c->carried = nullptr;
-}
-
 enum status sessions_set_do_run(struct sessions_core *core, const struct sessions_set_do *d, const uint32_t *client,
                                 struct error *err) {
     str session = buf_str(&d->session);
@@ -1916,22 +1741,19 @@ enum status sessions_set_do_run(struct sessions_core *core, const struct session
         return sessions_session_new(core, &how, &s, err);
     }
     case SESSIONS_SET_DO_TAB_OPEN: {
-        struct set_opened c = set_carry(core, d);
         struct sessions_tab_open_how how = {.session = s,
                                             .at = d->has_idx ? &d->idx : nullptr,
                                             .after = d->after,
                                             .before = d->before,
                                             .app = buf_str(&d->text),
-                                            .program = c.program,
-                                            .run = c.run,
+                                            .program = d->program,
+                                            .run = d->run,
                                             .options = &d->options,
                                             .detached = d->detached,
                                             .native = d->native,
                                             .keep_shell_on_failure = true,
                                             .client = client};
-        enum status st = sessions_tab_open(core, &how, &tab, nullptr, err);
-        set_opened_drop(core, &c);
-        return st;
+        return sessions_tab_open(core, &how, &tab, nullptr, err);
     }
     case SESSIONS_SET_DO_KEEP_FAILURE: {
         if (set_do_pane(core, d, s, &pane, err) != status_ok) {
@@ -1946,16 +1768,13 @@ enum status sessions_set_do_run(struct sessions_core *core, const struct session
         if (set_do_pane(core, d, s, &pane, err) != status_ok) {
             return status_failed;
         }
-        struct set_opened c = set_carry(core, d);
         struct sessions_pane_split_how how = {.client = client,
                                               .pane = pane,
-                                              .program = c.program,
-                                              .run = c.run,
+                                              .program = d->program,
+                                              .run = d->run,
                                               .native = d->native,
                                               .keep_shell_on_failure = true};
-        enum status st = sessions_pane_split_with(core, &how, nullptr, err);
-        set_opened_drop(core, &c);
-        return st;
+        return sessions_pane_split_with(core, &how, nullptr, err);
     }
     case SESSIONS_SET_DO_LAYOUT:
         if (set_do_tab(core, d, s, &tab, &idx, err) != status_ok) {
@@ -2056,14 +1875,13 @@ struct lang_program *sessions_set_resume_program(struct allocator *a, str id) {
     return p;
 }
 
-struct lang_app_run *sessions_set_resume_run(struct allocator *a, str folder, bool windows, str id) {
+struct lang_app_run *sessions_set_resume_run(struct allocator *a, str folder, str id) {
     if (id.len == 0 || str_starts_with(id, STR("codex:"))) {
         return nullptr;
     }
     if (str_starts_with(id, STR(SESSIONS_SET_SHELL_ID))) {
         size_t tag = STR(SESSIONS_SET_SHELL_ID).len;
-        struct lang_shell_resume resume = {.id = str_slice(id, tag, set_minus(id.len, tag)),
-                                           .folder = windows ? folder : (str){0}};
+        struct lang_shell_resume resume = {.id = str_slice(id, tag, set_minus(id.len, tag))};
         struct lang_app_run shell = {0};
         lang_app_run_set_shell_resume(&shell, &resume);
         return lang_copy(a, &lang_app_run_desc, &shell);
@@ -2097,8 +1915,7 @@ struct lang_program *sessions_set_pane_program(struct allocator *a, str folder, 
             lang_strs_drop(a, &words);
             lang_strs_push(a, &words, start);
         }
-        // A build before this one wrote ix.exe's file first: read once, it goes (the app is next).
-        for (size_t i = sessions_words_app_at(words.items, words.len); i < words.len; i++) {
+        for (size_t i = 0; i < words.len; i++) {
             lang_strs_push(a, &p->argv, words.items[i]);
         }
         lang_strs_drop(a, &words);
@@ -2220,11 +2037,7 @@ static bool set_pane_native(const struct platform_buf_list *f, size_t at) {
 // The run of the pane whose fields start at at, typed, as a new run from a: its Claude session resumed in
 // claude-harness's window, else its start command's run; nullptr for neither.
 static struct lang_app_run *set_pane_run_at(struct allocator *a, const struct platform_buf_list *f, size_t at) {
-    struct buf folder;
-    buf_init(&folder, a);
-    const bool windows = sessions_spawn_folder_here(set_at(f, at), &folder);
-    struct lang_app_run *run = sessions_set_resume_run(a, buf_str(&folder), windows, set_at(f, set_plus(at, 1)));
-    buf_drop(&folder);
+    struct lang_app_run *run = sessions_set_resume_run(a, set_at(f, at), set_at(f, set_plus(at, 1)));
     return run != nullptr ? run : sessions_set_pane_run(a, set_at(f, set_plus(at, 3)));
 }
 

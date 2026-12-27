@@ -91,8 +91,5 @@ void sessions_spawn_before_look_for_tests(void (*run)(str path));
 // on Unix (as Unix's chdir fallbacks, and Windows' GetFileAttributes check). Its own too where that doesn't answer: the
 // shell in it says so once a command needs the folder, and goes on in it when it answers again.
 void sessions_spawn_start_folder(const str *cwd, struct buf *out);
-// folder, appended to out; one of Windows' form, from a save made there, as its place on this PC (D:/repos is /d/repos), or
-// home where it has none here, and true. It isn't absolute on Linux: joined to the session's folder it grew at each start.
-bool sessions_spawn_folder_here(str folder, struct buf *out);
 
 #endif

@@ -132,10 +132,10 @@ struct sessions_id_list sessions_session_by_name(const struct sessions_core *cor
     return l;
 }
 
-// Where a session's tabs and splits start, appended to out: cwd. The home folder is what it got where its own wasn't there (a
-// folder of Windows', or no repos folder yet): Nelson's repos folder, where this PC has one now.
+// Where a session's tabs and splits start, appended to out: cwd. The home folder is what it got where its own wasn't there (no
+// repos folder yet): Nelson's repos folder, where this PC has one now.
 static void session_folder(str cwd, struct buf *out) {
-    (void)sessions_spawn_folder_here(cwd, out);
+    buf_put(out, cwd);
     struct buf home;
     buf_init(&home, out->a);
     const str repos = platform_folder(platform_folder_repos);
