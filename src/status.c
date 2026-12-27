@@ -715,8 +715,7 @@ bool sessions_status_history_file(const struct sessions_core *core, struct buf *
     return found;
 }
 
-// The history is kept in sessions' save while history-file is set (session_set.c's sessions_restore_history_*): the
-// file it names is read into the save once, and left as it is.
+// The history is kept in sessions' save while history-file is set (session_set.c's sessions_restore_history_*).
 void sessions_status_prompt_load_history(struct sessions_core *core) {
     struct buf path;
     buf_init(&path, core->a);

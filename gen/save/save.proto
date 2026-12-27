@@ -1,8 +1,5 @@
-// The session set's save (src/session_set.c), kept by ix/save in RAM and crash-safe: what was the files in
-// @session-set-dir (live/<socket>.set, closed-windows, live/<socket>-previous.tried, and the history-file's), field
-// for field. The set the last server left, set aside to offer, and the archive of earlier sets are ix/save's earlier
-// saves beside this one (save_aside_*, save_archive_*), each a Set. On the first start with no save the old files are
-// read once into it, and left as they are.
+// The session set's save (src/session_set.c), kept by ix/save in RAM and crash-safe. The set the last server left, set aside to offer, and the archive of earlier sets are ix/save's earlier
+// saves beside this one (save_aside_*, save_archive_*), each a Set.
 syntax = "proto3";
 
 package sessions;
@@ -37,5 +34,5 @@ message Save {
   bool tried = 2;                 // a restore unasked has started on the set set aside: it is offered from now on
   repeated Line closed = 3;       // the tabs closed, newest first, each its time then its reopen line's fields
   repeated Answered answered = 4; // the answer lines' history, each kind's oldest first
-  bool carried = 5;               // the old files were read in
+  reserved 5;
 }
