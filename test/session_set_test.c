@@ -207,6 +207,51 @@ TEST(what_is_typed_before_the_tabs_are_back_goes_to_the_one_in_front) {
     buf_drop(&dir);
 }
 
+// The offer to restore opens by itself over what is typed: an Enter or Escape of running text is the tab's, and neither
+// brings the set nor puts it away.
+TEST(the_offer_to_restore_takes_no_running_text) {
+    struct buf dir;
+    buf_init(&dir, alloc_heap());
+    set_test_dir("set-offer", &dir);
+    struct buf sub;
+    buf_init(&sub, alloc_heap());
+    buf_format(&sub, "%.*s/saves", (int)dir.len, dir.ptr);
+    struct error err;
+    CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
+    platform_set_saves_dir(buf_str(&sub));
+    buf_clear(&sub);
+    buf_format(&sub, "%.*s/live", (int)dir.len, dir.ptr);
+    CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
+    set_test_file(buf_str(&dir), "live/at.set",
+                  STR(SESSIONS_SET_VERSION "\nstart\t9\npid\t2\nseen\t3\nclosed\t0\nstopped\t4\nrestoring\t0\nattached\tprimary\n"
+                                           "socket\t/tmp/x/at\n"
+                                           "window\t1\t100\t30\tprimary\t/w\t1\t0\tone\t\t0\t\t\t/w\t\tshell\t\t1\n"));
+    struct sessions_core *core = world(); // in use already: the set is offered, not brought back unasked
+    buf_put(&core->server->socket_path, STR("/tmp/x/at"));
+    sessions_options_set_string(core, (struct sessions_place){SESSIONS_PLACE_GLOBAL_SESSION, 0},
+                                STR("@session-set-dir"), false, buf_str(&dir));
+    struct sessions_pane *front = sessions_core_pane(core, 3);
+    front->native = front->native_running = front->native_app = true;
+    const uint32_t window = set_test_window(core, STR("main"));
+    sessions_restore_set_timer(core, SESSIONS_TIMER_SET_OFFER, 0);
+    CHECK(sessions_restore_set_offer_shown_on(core, window));
+    sessions_client_fire_key(core, window, PLATFORM_C0_CR, STR(""));
+    sessions_client_fire_key(core, window, PLATFORM_C0_ESC, STR(""));
+    CHECK(sessions_restore_set_offer_shown_on(core, window));
+    CHECK(!sessions_restore_set_restoring(core));
+    EXPECT_EQ(front->ntyped_ahead, 2U);
+    sessions_core_client(core, window)->typed_at = 0; // a pause
+    sessions_client_fire_key(core, window, PLATFORM_C0_CR, STR(""));
+    CHECK(!sessions_restore_set_offer_shown_on(core, window));
+    CHECK(sessions_restore_set_restoring(core));
+
+    sessions_restore_set_stop(core);
+    sessions_core_drop(core);
+    (void)platform_dir_remove_all(buf_str(&dir), &err);
+    buf_drop(&sub);
+    buf_drop(&dir);
+}
+
 // A tab's name a person gave comes back before its other panes and its layout: one of those that fails ends the rest.
 TEST(a_tabs_name_comes_back_before_what_may_fail) {
     struct allocator *a = alloc_heap();

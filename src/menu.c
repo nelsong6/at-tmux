@@ -958,7 +958,10 @@ bool sessions_menu_open(struct sessions_core *core, const struct sessions_key_pr
 // A menu centred on a client whose answer goes to cb.
 static bool menu_centred_with(struct sessions_core *core, uint32_t client, struct sessions_menu *m, uint32_t flags,
                               sessions_menu_choice *cb, void *data, sessions_menu_choice_drop *drop) {
-    const struct sessions_client *cl = sessions_core_client(core, client);
+    struct sessions_client *cl = sessions_core_client(core, client);
+    if ((flags & SESSIONS_MENU_PASSES) != 0) {
+        cl->typed_at = platform_timer_ms(); // a key pressed just as it opens isn't an answer
+    }
     uint32_t sx = cl->tty->sx;
     uint32_t sy = cl->tty->sy;
     uint32_t w = m->width + 4;
@@ -989,7 +992,7 @@ static void menu_centred_answer_drop(struct allocator *a, void *data) {
 bool sessions_menu_centred(struct sessions_core *core, uint32_t client, str title, bool passes,
                            const struct sessions_client_menu_line *lines, size_t count,
                            sessions_client_menu_choice *choice, void *data) {
-    struct sessions_client *cl = sessions_core_client(core, client);
+    const struct sessions_client *cl = sessions_core_client(core, client);
     if (cl == nullptr) {
         return false;
     }
@@ -998,9 +1001,6 @@ bool sessions_menu_centred(struct sessions_core *core, uint32_t client, str titl
     for (size_t i = 0; i < count; i++) {
         platform_key_code key = menu_key_of(lines[i].has_key, lines[i].key);
         sessions_menu_add(&m, lines[i].has_name ? &lines[i].name : nullptr, key, nullptr, cl->tty->sx);
-    }
-    if (passes) {
-        cl->typed_at = platform_timer_ms(); // a key pressed just as it opens isn't an answer
     }
     struct menu_centred_answer *ans = ALLOC(core->a, struct menu_centred_answer, 1);
     *ans = (struct menu_centred_answer){.choice = choice, .data = data};
@@ -1065,5 +1065,5 @@ bool sessions_menu_show(struct sessions_core *core, uint32_t client, str title, 
             sessions_action_clone(core->a, &ans->lines[i].action, &m.items[i].action);
         }
     }
-    return menu_centred_with(core, client, &m, 0, menu_show_choice, ans, menu_show_answer_drop);
+    return menu_centred_with(core, client, &m, SESSIONS_MENU_PASSES, menu_show_choice, ans, menu_show_answer_drop);
 }
