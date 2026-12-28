@@ -317,6 +317,10 @@ static str native_refusal(const struct sessions_pane *p, const struct lang_app_c
     if (p == nullptr || !p->native) {
         return caller->has_pane ? STR("the app's pane isn't a native pane") : STR("the app is in no pane");
     }
+    // Claude's window ended when a shell or a picker that its tool ran took the pane.
+    if (caller->pane_named) {
+        return STR("the pane is another app's, which only had this one run");
+    }
     bool before = p->native_app && caller->instance != 0 && caller->instance < p->native_instance;
     return before ? STR("the pane runs another app now") : STR("");
 }

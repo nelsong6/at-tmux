@@ -560,6 +560,28 @@ TEST(an_app_whose_pane_isnt_native_is_refused_on_its_channel) {
     sessions_core_drop(core);
 }
 
+// The Claude window ended when `shell -c` that Claude's tool ran took its pane: an app that only knows its caller's pane
+// is refused it.
+TEST(an_app_that_only_knows_its_callers_pane_doesnt_take_it) {
+    struct sessions_core *core = native_world();
+    struct app window;
+    app_start(core, &window);
+    const struct lang_outlet *its = sessions_core_pane(core, 0)->native_outlet;
+    const struct lang_app_caller named = {.has_pane = true, .pane = 0, .pane_named = true};
+    struct lang_world *w;
+    struct lang_world_error werr;
+    CHECK(lang_world_in_process(core->a, sessions_door(core), &named, &w, &werr) == status_ok);
+    struct lang_to_pane *to = nullptr;
+    struct lang_channel *ch = app_opens(core, w, &to);
+    CHECK(its != nullptr && sessions_core_pane(core, 0)->native_outlet == its);
+    lang_free(core->a, &lang_to_pane_desc, to);
+    lang_channel_free(ch);
+    sessions_door_run(core);
+    lang_world_free(w);
+    app_drop(core, &window);
+    sessions_core_drop(core);
+}
+
 // --- An app started in its pane, in the one process ------------------------------------------------
 
 // The fake starter: "app" is an app here, "broken" one that won't start, and anything else none.
