@@ -591,6 +591,19 @@ static bool pane_here(struct sessions_core *core, struct pane_call *c) {
     return true;
 }
 
+// An app that a Claude session's tool runs only knows the pane its session is in (lang_app_caller's pane_named). Bare
+// `claude-harness`, run that way, started a window there and so ended the session it was run by.
+STATUS static enum status pane_may_take(uint32_t pane, struct sessions_call_error *err) {
+    const struct lang_world *w = lang_world_current();
+    const struct lang_app_caller *caller = w != nullptr ? lang_world_app_caller(w) : nullptr;
+    if (caller == nullptr || !caller->has_pane || !caller->pane_named || caller->pane != pane) {
+        return status_ok;
+    }
+    err->kind = sessions_call_failed;
+    error_set(&err->error, "the pane is another app's, which only had this one run");
+    return status_failed;
+}
+
 static void pane_select_work(struct sessions_core *core, void *data) {
     struct pane_call *c = data;
     if (pane_here(core, c)) {
@@ -616,7 +629,7 @@ enum status sessions_call_pane_respawn(struct sessions_door_line *line, uint32_t
                                        const struct lang_program *program, bool native,
                                        struct sessions_call_error *err) {
     struct pane_call c = {.pane = pane, .program = program, .native = native};
-    return calls_run(line, pane_respawn_work, &c, err);
+    return pane_may_take(pane, err) == status_ok ? calls_run(line, pane_respawn_work, &c, err) : status_failed;
 }
 
 static void pane_exec_work(struct sessions_core *core, void *data) {
@@ -631,7 +644,7 @@ static void pane_exec_work(struct sessions_core *core, void *data) {
 enum status sessions_call_pane_exec(struct sessions_door_line *line, uint32_t pane, const struct lang_program *program,
                                     const uint32_t *umask, struct sessions_call_error *err) {
     struct pane_call c = {.pane = pane, .program = program, .umask = umask};
-    return calls_run(line, pane_exec_work, &c, err);
+    return pane_may_take(pane, err) == status_ok ? calls_run(line, pane_exec_work, &c, err) : status_failed;
 }
 
 static void pane_run_work(struct sessions_core *core, void *data) {
@@ -646,7 +659,7 @@ static void pane_run_work(struct sessions_core *core, void *data) {
 enum status sessions_call_pane_run(struct sessions_door_line *line, uint32_t pane, const struct lang_app_run *run,
                                    struct sessions_call_error *err) {
     struct pane_call c = {.pane = pane, .run = run};
-    return calls_run(line, pane_run_work, &c, err);
+    return pane_may_take(pane, err) == status_ok ? calls_run(line, pane_run_work, &c, err) : status_failed;
 }
 
 struct target_call {
