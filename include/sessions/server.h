@@ -207,6 +207,8 @@ void sessions_server_status_client(struct sessions_core *core, uint32_t client);
 // The mouse key a mouse event is (server_client_check_mouse): PLATFORM_KEYC_UNKNOWN for none.
 platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32_t client,
                                               struct sessions_client_key *event);
+// The mouse is on that pane of the client's now, or on none (nullptr): the one it was on before is told that it went.
+void sessions_client_mouse_over(struct sessions_core *core, uint32_t client, const uint32_t *pane);
 
 // A client gone: its connection closed or bad (server_client_lost).
 void sessions_client_lost(struct sessions_core *core, uint32_t client);

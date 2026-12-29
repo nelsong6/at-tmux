@@ -44,6 +44,9 @@ struct sessions_client_mouse {
     bool has_drag_pane;
     uint32_t drag_pane;
     int32_t slider_mpos;
+    // The pane told last where the mouse is, to be told when it is there no more.
+    bool has_over;
+    uint32_t over;
     uint32_t last_x;
     uint32_t last_y;
     uint32_t last_b;
@@ -252,6 +255,7 @@ enum sessions_client_mouse_action : uint8_t {
     SESSIONS_CLIENT_MOUSE_PRESS,
     SESSIONS_CLIENT_MOUSE_RELEASE,
     SESSIONS_CLIENT_MOUSE_MOTION,
+    SESSIONS_CLIENT_MOUSE_LEAVE, // it went off the window
 };
 struct sessions_client_window_mouse {
     uint32_t col;

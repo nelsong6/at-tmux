@@ -10,6 +10,7 @@
 #include "sessions/client.h"
 #include "sessions/core.h"
 #include "sessions/ids.h"
+#include "sessions/native.h"
 #include "sessions/objects.h"
 #include "sessions/pane.h"
 #include "sessions/server.h"
@@ -287,6 +288,13 @@ static bool mouse_status_range(struct sessions_core *core, uint32_t client, uint
     return false;
 }
 
+// Whether it is the mouse going somewhere with no button down.
+static bool mouse_is_move(const struct sessions_mouse *m) {
+    return (m->sgr_type != ' ' && sessions_mouse_drag(m->sgr_b) && sessions_mouse_release(m->sgr_b)) ||
+           (m->sgr_type == ' ' && sessions_mouse_drag(m->b) && sessions_mouse_release(m->b) &&
+            sessions_mouse_release(m->lb));
+}
+
 // What type of event this is, and the point and button it is for; the client's click flags
 // follow. False for a drag that hasn't moved (no key).
 static bool mouse_type_of(struct sessions_core *core, struct sessions_client *cl,
@@ -301,9 +309,7 @@ static bool mouse_type_of(struct sessions_core *core, struct sessions_client *cl
         *b = m->b;
         *ignore = true;
         sessions_log_debug("double-click at %u,%u", *x, *y);
-    } else if ((m->sgr_type != ' ' && sessions_mouse_drag(m->sgr_b) && sessions_mouse_release(m->sgr_b)) ||
-               (m->sgr_type == ' ' && sessions_mouse_drag(m->b) && sessions_mouse_release(m->b) &&
-                sessions_mouse_release(m->lb))) {
+    } else if (mouse_is_move(m)) {
         *ty = MOUSE_TYPE_MOVE;
         *x = m->x;
         *y = m->y;
@@ -398,8 +404,7 @@ static bool mouse_move_key(struct sessions_core *core, uint32_t s, uint32_t w, e
     return sessions_mouse_key(SESSIONS_MOUSE_NAME_MOVE, 0, wh, key);
 }
 
-platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32_t client,
-                                              struct sessions_client_key *event) {
+static platform_key_code mouse_key_of(struct sessions_core *core, uint32_t client, struct sessions_client_key *event) {
     struct sessions_client *cl = sessions_core_client(core, client);
     if (cl == nullptr || !cl->has_session) {
         return PLATFORM_KEYC_UNKNOWN;
@@ -612,4 +617,28 @@ platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32
         break;
     }
     return found ? sessions_mouse_with_modifiers(key, b) : PLATFORM_KEYC_UNKNOWN;
+}
+
+void sessions_client_mouse_over(struct sessions_core *core, uint32_t client, const uint32_t *pane) {
+    struct sessions_client *cl = sessions_core_client(core, client);
+    if (cl == nullptr) {
+        return;
+    }
+    const bool had = cl->mouse.has_over;
+    const uint32_t was = cl->mouse.over;
+    cl->mouse.has_over = pane != nullptr;
+    cl->mouse.over = pane != nullptr ? *pane : 0;
+    if (had && (pane == nullptr || *pane != was)) {
+        sessions_native_mouse_left(core, was);
+    }
+}
+
+platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32_t client,
+                                              struct sessions_client_key *event) {
+    const platform_key_code key = mouse_key_of(core, client, event);
+    if (event->key == PLATFORM_KEYC_MOUSE && mouse_is_move(&event->m)) {
+        const bool in = (key & PLATFORM_KEYC_MASK_KEY) == PLATFORM_KEYC_MOUSEMOVE_PANE && event->m.has_pane;
+        sessions_client_mouse_over(core, client, in ? &event->m.pane : nullptr);
+    }
+    return key;
 }
