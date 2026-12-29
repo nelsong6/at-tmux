@@ -105,7 +105,10 @@ TEST(a_click_in_the_tab_answers_it_and_the_mouse_moving_does_not) {
     struct called w = called_world();
     struct sessions_client_window_mouse m = {.col = 5, .row = 10};
     lands_on_alerts(&w);
-    sessions_core_client(w.core, w.client)->focused_time = 0;
+    struct sessions_client *c = sessions_core_client(w.core, w.client);
+    c->focused_time = 0;
+    c->tty->osx = 80; // its view of the tab, whole
+    c->tty->osy = 24;
 
     m.action = SESSIONS_CLIENT_MOUSE_MOTION;
     m.button = SESSIONS_CLIENT_MOUSE_NONE;
