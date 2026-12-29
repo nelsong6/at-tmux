@@ -623,7 +623,9 @@ void sessions_client_set_session(struct sessions_core *core, uint32_t client, co
             }
             sessions_resize_recalculate_sizes(core);
             sessions_tab_update_focus(core, tab);
-            sessions_did_front(core, has_from ? &from : nullptr, tab);
+            if ((ss->flags & SESSIONS_SESSION_HIDDEN) == 0) {
+                sessions_did_front(core, has_from ? &from : nullptr, tab);
+            }
         }
         sessions_session_update_activity(core, s, false, 0);
         sessions_session_theme_changed(core, &s);
