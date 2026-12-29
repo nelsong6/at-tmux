@@ -121,6 +121,8 @@ bool sessions_native_ask_lines(struct sessions_core *core, uint32_t pane);
 // The person's input to a native pane, sent typed (nothing while it has no channel): a key
 // (input_pane.c's in place of its bytes), a click at (x, y) in the pane, a paste, its focus.
 void sessions_native_key(struct sessions_core *core, uint32_t pane, platform_key_code key);
+// The mouse went off it: said to one whose app takes the moves and leaves the drag (Mode's left_only), for what is lit under it.
+void sessions_native_mouse_left(struct sessions_core *core, uint32_t pane);
 void sessions_native_mouse(struct sessions_core *core, uint32_t pane, const struct sessions_mouse *m, uint32_t x,
                            uint32_t y);
 void sessions_native_paste(struct sessions_core *core, uint32_t pane, str text);

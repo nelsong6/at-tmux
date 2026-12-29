@@ -631,6 +631,20 @@ void sessions_native_mouse(struct sessions_core *core, uint32_t pane, const stru
     native_send(core, pane, to);
 }
 
+void sessions_native_mouse_left(struct sessions_core *core, uint32_t pane) {
+    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p == nullptr || !p->native || !p->native_left_only || p->native_outlet == nullptr ||
+        (p->base.mode & VT_MODE_MOUSE_ALL) == 0) {
+        return;
+    }
+    struct lang_mouse *m = lang_new(core->a, &lang_mouse_desc);
+    m->button = lang_mouse_button_none;
+    m->action = lang_mouse_leave;
+    struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
+    lang_to_pane_set_mouse(to, m);
+    native_send(core, pane, to);
+}
+
 void sessions_native_paste(struct sessions_core *core, uint32_t pane, str text) {
     struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p != nullptr) {

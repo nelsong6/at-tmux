@@ -1135,6 +1135,10 @@ void sessions_client_window_mouse(struct sessions_core *core, uint32_t client,
     if (c == nullptr) {
         return;
     }
+    if (cm->action == SESSIONS_CLIENT_MOUSE_LEAVE) {
+        sessions_client_mouse_over(core, client, nullptr);
+        return;
+    }
     uint32_t b = client_mouse_button(cm->button);
     // A wheel has no release.
     if (cm->action == SESSIONS_CLIENT_MOUSE_RELEASE && sessions_mouse_wheel(b)) {
