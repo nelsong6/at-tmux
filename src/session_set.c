@@ -834,6 +834,17 @@ struct set_tab_line {
     struct buf line;
 };
 
+// A tab with nothing running in it, only what ix draws there (ix/move's update notice): one empty pane with a mode.
+static bool set_tab_is_for_now(const struct sessions_core *core, uint32_t tab) {
+    const struct sessions_tab *t = sessions_core_tab(core, tab);
+    uint32_t pane;
+    if (t == nullptr || sessions_tab_count_panes(core, tab) != 1 || !sessions_tab_active_pane(t, &pane)) {
+        return false;
+    }
+    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    return p != nullptr && (p->flags & SESSIONS_PANE_EMPTY) != 0 && p->nmodes != 0;
+}
+
 // ss_sessions: the window lines of every session, in the sessions row's order, appended to out,
 // each tab's reopen line kept on it (a closing tab keeps the one it had when asked to close).
 static void set_sessions_text(struct sessions_core *core, struct buf *out) {
@@ -873,8 +884,8 @@ static void set_sessions_text(struct sessions_core *core, struct buf *out) {
             tabs[k] = wl->tab;
         }
         for (size_t k = 0; k < ntabs; k++) {
-            if (sessions_menus_is_main(core, tabs[k])) {
-                continue; // the main menu is for now, not for after a restart
+            if (sessions_menus_is_main(core, tabs[k]) || set_tab_is_for_now(core, tabs[k])) {
+                continue; // the main menu and the update notice are for now, not for after a restart
             }
             if (nlines == lines_cap) {
                 size_t cap = lines_cap == 0 ? 16 : set_times(lines_cap, 2);
