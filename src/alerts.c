@@ -8,6 +8,7 @@
 #include "sessions/objects.h"
 
 #include "sessions/core.h"
+#include "sessions/log.h"
 #include "sessions/notify.h"
 #include "sessions/server.h"
 #include "sessions/tty.h"
@@ -215,6 +216,14 @@ static uint32_t alerts_check(struct sessions_core *core, uint32_t tab, const str
             if ((wl->flags & k->wl_flag) == 0) {
                 wl->flags |= k->wl_flag;
                 sessions_server_status_all(core);
+                if (k->bell) {
+                    // Which tab asked to be looked at, so a mark on the bar can be explained after it is gone.
+                    const struct sessions_log_field f[] = {
+                        {.key = STR("tab"), .value = buf_str(&w->name)},
+                        {.key = STR("session"), .value = buf_str(&s->name)},
+                    };
+                    sessions_log_event(STR("a tab was marked on the bar"), f, 2);
+                }
             }
         }
         if (!alerts_action_applies(core, session, idx, k->action)) {
