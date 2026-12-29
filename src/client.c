@@ -583,6 +583,7 @@ static void client_clear_current_alerts(struct sessions_core *core, uint32_t ses
     }
     struct sessions_winlink *wl = sessions_session_winlink(s, s->current);
     if (wl != nullptr) {
+        sessions_winlink_came(core, wl);
         sessions_winlink_quiet(core, wl);
     }
 }
@@ -599,6 +600,9 @@ void sessions_client_set_session(struct sessions_core *core, uint32_t client, co
         c->last_session = old;
     } else if (session == nullptr) {
         c->has_last_session = false;
+    }
+    if (had && (session == nullptr || old != *session)) {
+        sessions_winlink_answered(core, old);
     }
     c->has_session = session != nullptr;
     c->session = session != nullptr ? *session : 0;
@@ -635,7 +639,7 @@ void sessions_client_set_session(struct sessions_core *core, uint32_t client, co
         }
         client_clear_current_alerts(core, s);
         sessions_alerts_check_session(core, s);
-        sessions_needs_window_status_seen(core);
+        sessions_needs_window_status_seen(core, true);
         sessions_tty_update_client_offset(core, client);
         sessions_status_timer_start(core, client);
         sessions_notify_client(core, "client-session-changed", client);
@@ -1207,6 +1211,10 @@ void sessions_client_paste(struct sessions_core *core, uint32_t client, const ui
 
 void sessions_client_paste_at(struct sessions_core *core, uint32_t client, uint32_t pane, str bytes) {
     sessions_client_update_latest(core, client);
+    const struct sessions_client *c = sessions_core_client(core, client);
+    if (c != nullptr && c->has_session) {
+        sessions_winlink_answered(core, c->session);
+    }
     sessions_pane_paste(core, pane, PLATFORM_KEYC_PASTE_START, STR("\x1b[200~"));
     sessions_pane_paste(core, pane, PLATFORM_KEYC_NONE, bytes);
     sessions_pane_paste(core, pane, PLATFORM_KEYC_PASTE_END, STR("\x1b[201~"));
@@ -1220,12 +1228,14 @@ void sessions_client_focus(struct sessions_core *core, uint32_t client, bool foc
     }
     if (focused) {
         c->flags |= SESSIONS_CLIENT_FOCUSED;
-        sessions_needs_window_status_seen(core);
+        c->focused_time = platform_timer_ms();
+        sessions_needs_window_status_seen(core, true);
         sessions_notify_client(core, "client-focus-in", client);
         sessions_tab_update_focus(core, w);
         sessions_client_fire_key(core, client, PLATFORM_KEYC_FOCUS_IN, STR(""));
     } else {
         c->flags &= ~SESSIONS_CLIENT_FOCUSED;
+        sessions_winlink_answered(core, c->session); // gone to another program, he has left the tab too
         sessions_tab_update_focus(core, w);
         sessions_notify_client(core, "client-focus-out", client);
         sessions_client_fire_key(core, client, PLATFORM_KEYC_FOCUS_OUT, STR(""));

@@ -22,6 +22,9 @@ struct sessions_environment;
 #define SESSIONS_WINLINK_ALERTFLAGS (SESSIONS_WINLINK_BELL | SESSIONS_WINLINK_ACTIVITY | SESSIONS_WINLINK_SILENCE)
 // It is on its session's last-tab stack.
 #define SESSIONS_WINLINK_VISITED 0x8u
+// It asked to be looked at when he came to it: its brackets on the bar say so until his first key or click in it, or
+// until he leaves it (sessions_winlink_answered).
+#define SESSIONS_WINLINK_CALLED 0x10u
 
 // A session's flags (SESSION_*).
 #define SESSIONS_SESSION_ALERTED 0x1u
@@ -157,6 +160,10 @@ void sessions_winlink_stack_remove(struct sessions_core *core, uint32_t session,
 // The tab's alerts are seen, in every session showing it.
 void sessions_winlink_clear_flags(struct sessions_core *core, uint32_t session, uint32_t idx);
 void sessions_winlink_quiet(struct sessions_core *core, struct sessions_winlink *wl);
+// He comes to wl: a bell it rang becomes the mark that it called him.
+void sessions_winlink_came(struct sessions_core *core, struct sessions_winlink *wl);
+// He did something in the session's current tab, or leaves it: that it called him is over.
+void sessions_winlink_answered(struct sessions_core *core, uint32_t session);
 // Makes room at idx (or after it) by moving the run of tabs from there up one; the index made
 // free, or false. idx nullptr is none.
 bool sessions_winlink_shuffle_up(struct sessions_core *core, uint32_t session, const uint32_t *idx, bool before,

@@ -135,7 +135,8 @@ void sessions_alerts_silence_timer(struct sessions_core *core, uint32_t tab);
 void sessions_alerts_callback(struct sessions_core *core);
 void sessions_alerts_check_session(struct sessions_core *core, uint32_t session);
 
-// The window bar's Claude state seen again (window_status_seen).
-void sessions_needs_window_status_seen(struct sessions_core *core);
+// The window bar's Claude state seen again (window_status_seen). came: he came to the tab just now, so one that asked
+// for attention is marked as having called him; otherwise it asked while he was looking.
+void sessions_needs_window_status_seen(struct sessions_core *core, bool came);
 
 #endif

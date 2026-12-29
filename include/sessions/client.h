@@ -86,6 +86,8 @@ struct sessions_client {
     // Wall times in nanoseconds since the epoch; the others platform_timer_ms.
     int64_t creation_time;
     uint64_t activity_time;
+    // When its window last got the focus, on the same clock.
+    uint64_t focused_time;
     uint64_t last_activity_time;
     int64_t activity_wall;
     uint64_t last_key;
