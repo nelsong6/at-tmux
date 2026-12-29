@@ -10,6 +10,7 @@
 #include "sessions/client.h"
 #include "sessions/core.h"
 #include "sessions/ids.h"
+#include "sessions/native.h"
 #include "sessions/objects.h"
 #include "sessions/pane.h"
 #include "sessions/server.h"
