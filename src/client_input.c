@@ -302,6 +302,29 @@ static bool input_repeating(const struct sessions_core *core, uint32_t client) {
     return c != nullptr && sessions_client_has(c, SESSIONS_CLIENT_REPEAT);
 }
 
+// The click that brought ix's window to the front comes this soon after the focus it gave.
+#define INPUT_FOCUS_CLICK_MS 100U
+
+// A key, or a button pressed over a pane, answers the tab in front (sessions_winlink_answered). Not what brought him
+// to it: that is worked out before the tab changes, and the click that gave ix the focus is left out. Nor the mouse
+// moving, its wheel, or a button let go.
+static void input_answers(struct sessions_core *core, uint32_t client, const struct sessions_client_key *event,
+                          bool was_mouse, uint32_t button) {
+    const struct sessions_client *c = sessions_core_client(core, client);
+    if (c == nullptr || !c->has_session || (event->key & PLATFORM_KEYC_SENT) != 0) {
+        return;
+    }
+    if (was_mouse) {
+        if (sessions_mouse_drag(button) || sessions_mouse_release(button) || sessions_mouse_wheel(button) ||
+            !event->m.has_pane || c->activity_time - c->focused_time < INPUT_FOCUS_CLICK_MS) {
+            return;
+        }
+    } else if (event->key == PLATFORM_KEYC_FOCUS_IN || event->key == PLATFORM_KEYC_FOCUS_OUT) {
+        return;
+    }
+    sessions_winlink_answered(core, c->session);
+}
+
 // The key's work; returns the key as it ended (PLATFORM_KEYC_NONE after a paste).
 static platform_key_code input_run_key(struct sessions_core *core, uint32_t client, struct sessions_client_key *event) {
     platform_key_code key = event->key;
@@ -318,6 +341,9 @@ static platform_key_code input_run_key(struct sessions_core *core, uint32_t clie
     sessions_session_update_activity(core, s, true, platform_unix_ns());
 
     // Mouse keys.
+    const bool was_mouse = key == PLATFORM_KEYC_MOUSE;
+    const bool was_timer = key == PLATFORM_KEYC_DOUBLECLICK;
+    const uint32_t button = event->m.b;
     event->m.valid = false;
     if (key == PLATFORM_KEYC_MOUSE || key == PLATFORM_KEYC_DOUBLECLICK) {
         if (read_only) {
@@ -337,6 +363,9 @@ static platform_key_code input_run_key(struct sessions_core *core, uint32_t clie
             return key;
         }
         event->key = key;
+    }
+    if (!was_timer) {
+        input_answers(core, client, event, was_mouse, button);
     }
     struct sessions_key_event kev = {.key = key, .has_mouse = event->m.valid, .mouse = event->m};
 

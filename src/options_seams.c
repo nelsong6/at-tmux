@@ -173,7 +173,7 @@ void sessions_options_seams_push_changes(struct sessions_core *core, str name, b
     uint32_t *clients = seams_ids(a, &core->clients, &nclients);
 
     if (str_eq(name, STR("@claude"))) {
-        sessions_needs_window_status_seen(core);
+        sessions_needs_window_status_seen(core, false);
     }
     // A window's automatic name is worked out again only when its active pane changed; a user
     // option the format reads, or the format itself, has every one checked again (TMUX-231).

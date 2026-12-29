@@ -588,6 +588,7 @@ int32_t sessions_session_set_current(struct sessions_core *core, uint32_t sessio
     uint32_t old = s->current;
     uint32_t old_tab;
     bool has_old_tab = sessions_session_current_tab(s, &old_tab);
+    sessions_winlink_answered(core, session); // he leaves the old one
     sessions_winlink_stack_remove(core, session, wl);
     if (has_old) {
         sessions_winlink_stack_push(core, session, old);
@@ -601,8 +602,9 @@ int32_t sessions_session_set_current(struct sessions_core *core, uint32_t sessio
         }
         sessions_tab_update_focus(core, new_tab);
     }
+    sessions_winlink_came(core, sessions_session_winlink(s, wl));
     sessions_winlink_clear_flags(core, session, wl);
-    sessions_needs_window_status_seen(core);
+    sessions_needs_window_status_seen(core, true);
     sessions_tab_update_activity(core, new_tab);
     sessions_tty_update_window_offset(core, new_tab);
     sessions_notify_session(core, "session-tab-changed", session);
@@ -805,7 +807,7 @@ void sessions_session_renumber_windows(struct sessions_core *core, uint32_t sess
     uint32_t new_marked = 0;
     for (size_t i = 0; i < vt_map_count(&old_wins); i++) {
         const struct sessions_winlink *wl = vt_map_at(&old_wins, i);
-        session_put(s, new_idx, wl->tab, wl->flags & SESSIONS_WINLINK_ALERTFLAGS);
+        session_put(s, new_idx, wl->tab, wl->flags & (SESSIONS_WINLINK_ALERTFLAGS | SESSIONS_WINLINK_CALLED));
         sessions_tab_link(core, wl->tab, session, new_idx);
         if (marked && marked_session == session && marked_idx == wl->idx) {
             has_new_marked = true;

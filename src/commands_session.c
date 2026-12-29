@@ -1324,7 +1324,19 @@ bool sessions_session_tab_seen(const struct sessions_core *core, uint32_t t) {
     return false;
 }
 
-void sessions_needs_window_status_seen(struct sessions_core *core) {
+// The tab t called whoever looks at it now.
+static void session_cmd_mark_called(struct sessions_core *core, uint32_t t) {
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
+        uint32_t seen;
+        if (session_cmd_tab_seen_by(core, e->client, &seen) && seen == t) {
+            struct sessions_session *s = sessions_core_session(core, e->client->session);
+            sessions_session_winlink(s, s->current)->flags |= SESSIONS_WINLINK_CALLED;
+        }
+    }
+}
+
+void sessions_needs_window_status_seen(struct sessions_core *core, bool came) {
     struct sessions_id_list seen = {0};
     for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
         const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
@@ -1344,6 +1356,9 @@ void sessions_needs_window_status_seen(struct sessions_core *core) {
             struct error err;
             (void)sessions_options_remove_or_default(core, session_cmd_tab_place(t), STR(SESSIONS_SET_STATUS_OPTION),
                                                      nullptr, &err);
+            if (came) {
+                session_cmd_mark_called(core, t);
+            }
             sessions_server_status_window(core, t);
         }
     }

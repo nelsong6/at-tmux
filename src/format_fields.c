@@ -2079,6 +2079,10 @@ static void fields_tab_bell_flag(const struct sessions_format_tree *ft, struct s
     fields_wl_flag(ft, SESSIONS_WINLINK_BELL, v);
 }
 
+static void fields_tab_called_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
+    fields_wl_flag(ft, SESSIONS_WINLINK_CALLED, v);
+}
+
 // The tab's offset in the tree's client when the tab is bigger than it (tty_window_offset): false
 // with no client; *bigger false when it fits.
 static bool fields_client_offset(const struct sessions_format_tree *ft, bool *bigger, uint32_t *ox, uint32_t *oy) {
@@ -2597,6 +2601,7 @@ static const struct fields_entry fields_table[] = {
     {"tab_activity_flag", fields_tab_activity_flag},
     {"tab_bell_flag", fields_tab_bell_flag},
     {"tab_bigger", fields_tab_bigger},
+    {"tab_called_flag", fields_tab_called_flag},
     {"tab_cell_height", fields_tab_cell_height},
     {"tab_cell_width", fields_tab_cell_width},
     {"tab_closing", fields_tab_closing},

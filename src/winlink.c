@@ -126,6 +126,22 @@ void sessions_winlink_quiet(struct sessions_core *core, struct sessions_winlink 
     }
 }
 
+void sessions_winlink_came(struct sessions_core *core, struct sessions_winlink *wl) {
+    if ((wl->flags & SESSIONS_WINLINK_BELL) != 0) {
+        wl->flags |= SESSIONS_WINLINK_CALLED;
+        sessions_server_status_all(core);
+    }
+}
+
+void sessions_winlink_answered(struct sessions_core *core, uint32_t session) {
+    struct sessions_session *s = sessions_core_session(core, session);
+    struct sessions_winlink *wl = s == nullptr || !s->has_current ? nullptr : sessions_session_winlink(s, s->current);
+    if (wl != nullptr && (wl->flags & SESSIONS_WINLINK_CALLED) != 0) {
+        wl->flags &= ~SESSIONS_WINLINK_CALLED;
+        sessions_server_status_all(core);
+    }
+}
+
 void sessions_winlink_clear_flags(struct sessions_core *core, uint32_t session, uint32_t idx) {
     const struct sessions_session *s = sessions_core_session(core, session);
     const struct sessions_winlink *wl0 = s == nullptr ? nullptr : sessions_session_winlink(s, idx);
